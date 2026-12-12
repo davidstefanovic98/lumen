@@ -3,6 +3,7 @@ package io.lumen.data.transaction;
 import io.lumen.core.component.LightContainer;
 import io.lumen.core.context.DefaultApplicationContext;
 import io.lumen.core.interceptor.MethodInvocation;
+import io.lumen.core.util.ReflectionUtil;
 import io.lumen.data.annotation.Transactional;
 import io.lumen.data.transaction.*;
 import jakarta.persistence.*;
@@ -223,24 +224,73 @@ class TransactionalTest {
         container = ctx.getLightContainer();
     }
 
+    private Object target;
+
     private TransactionalInterceptor interceptorFor(Object target) {
-        return new TransactionalInterceptor(container, target);
+        this.target = target;
+        return new TransactionalInterceptor(container, target.getClass());
     }
 
+    /** An invocation whose proceed() behaves like the real end of a proxy chain: it calls the target. */
     private MethodInvocation invocationOf(String methodName, Object... args) throws NoSuchMethodException {
         Class<?>[] types = new Class<?>[args.length];
         for (int i = 0; i < args.length; i++) types[i] = args[i].getClass();
         Method method = Greeter.class.getMethod(methodName, types);
+        Object invokedTarget = target;
         return new MethodInvocation() {
             @Override public Method getMethod() { return method; }
             @Override public Object[] getArguments() { return args; }
-            @Override public Object proceed() { throw new UnsupportedOperationException(); }
+            @Override public Object proceed() throws Throwable {
+                return ReflectionUtil.invokeUnwrapped(method, invokedTarget, args);
+            }
+        };
+    }
+
+    private MethodInvocation chainReturning(String methodName, Object result, boolean[] txActiveDuringProceed)
+            throws NoSuchMethodException {
+        Method method = Greeter.class.getMethod(methodName, String.class);
+        return new MethodInvocation() {
+            @Override public Method getMethod() { return method; }
+            @Override public Object[] getArguments() { return new Object[]{"World"}; }
+            @Override public Object proceed() {
+                txActiveDuringProceed[0] = fakeEm.tx.isActive();
+                return result;
+            }
         };
     }
 
     // -------------------------------------------------------------------------
     // TransactionalInterceptor unit tests
     // -------------------------------------------------------------------------
+
+    @Test
+    void transactionalMethod_proceedsDownTheChainInsideTheTransaction_ratherThanCallingTheTargetItself()
+            throws Throwable {
+        TransactionalInterceptor interceptor = interceptorFor(new GreeterImpl());
+        boolean[] txActive = {false};
+
+        Object result = interceptor.invoke(chainReturning("greet", "from-chain", txActive));
+
+        assertEquals("from-chain", result, "the rest of the chain, not the target, must produce the result");
+        assertTrue(txActive[0], "the rest of the chain must run inside the transaction");
+        assertEquals(1, fakeEm.tx.commits);
+    }
+
+    @Test
+    void nonTransactionalMethod_proceedsDownTheChain() throws Throwable {
+        TransactionalInterceptor interceptor = new TransactionalInterceptor(container, GreeterImpl.class);
+        boolean[] txActive = {true};
+
+        Method hello = Greeter.class.getMethod("hello");
+        Object result = interceptor.invoke(new MethodInvocation() {
+            @Override public Method getMethod() { return hello; }
+            @Override public Object[] getArguments() { return new Object[0]; }
+            @Override public Object proceed() { txActive[0] = fakeEm.tx.isActive(); return "from-chain"; }
+        });
+
+        assertEquals("from-chain", result);
+        assertFalse(txActive[0]);
+    }
 
     @Test
     void nonTransactionalMethod_neverTouchesTransaction() throws Throwable {

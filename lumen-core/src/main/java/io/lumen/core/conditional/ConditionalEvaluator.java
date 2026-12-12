@@ -1,6 +1,7 @@
 package io.lumen.core.conditional;
 
 import io.lumen.core.component.LightMetadata;
+import io.lumen.core.util.ReflectionUtil;
 
 public class ConditionalEvaluator {
 
@@ -17,17 +18,21 @@ public class ConditionalEvaluator {
             return true;
 
         for (Class<? extends Condition> clazz : condClasses) {
-            try {
-                Condition cond = clazz.getDeclaredConstructor().newInstance();
-                if (!cond.matches(ctx)) {
-                    return false;
-                }
-            } catch (Exception e) {
-                throw new RuntimeException("Failed to instantiate condition: " + clazz, e);
+            if (!instantiate(clazz).matches(ctx)) {
+                return false;
             }
         }
 
         return true;
     }
-}
 
+    private static Condition instantiate(Class<? extends Condition> clazz) {
+        try {
+            return ReflectionUtil.newInstanceUnwrapped(clazz.getDeclaredConstructor());
+        } catch (Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to instantiate condition: " + clazz, t);
+        }
+    }
+}

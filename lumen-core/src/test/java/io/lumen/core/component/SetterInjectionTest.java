@@ -70,6 +70,30 @@ public class SetterInjectionTest {
 //        );
     }
 
+    static class FailingSetterService {
+        @Inject
+        public void setRepo(Repo repo) {
+            throw new IllegalArgumentException("setter-boom");
+        }
+    }
+
+    @Test
+    void failingSetter_reportsTheUserException_notTheReflectionWrapper() {
+        context.register(Repo.class);
+        context.register(FailingSetterService.class);
+
+        LightInstantiationException ex = assertThrows(LightInstantiationException.class, context::initialize);
+
+        Throwable setterFailure = ex;
+        while (setterFailure != null && !(setterFailure instanceof IllegalArgumentException)) {
+            assertFalse(setterFailure instanceof java.lang.reflect.InvocationTargetException,
+                    "InvocationTargetException must not appear in the cause chain");
+            setterFailure = setterFailure.getCause();
+        }
+        assertNotNull(setterFailure, "the exception the setter threw must be in the cause chain");
+        assertEquals("setter-boom", setterFailure.getMessage());
+    }
+
     @Test
     void testOptionalSetterInjection() {
         context.register(Repo.class);

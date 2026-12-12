@@ -2,14 +2,18 @@ package io.lumen.aop;
 
 import io.lumen.aop.proxy.ByteBuddyProxyProvider;
 import io.lumen.context.AnnotationApplicationContext;
+import io.lumen.context.annotation.ComponentScan;
 import io.lumen.context.annotation.Configuration;
 import io.lumen.core.annotation.Light;
+import io.lumen.core.component.LightContainer;
+import io.lumen.core.component.LightInstance;
 import io.lumen.core.context.DefaultApplicationContext;
 import io.lumen.core.interceptor.MethodInterceptor;
 import io.lumen.core.interceptor.MethodInvocation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,6 +36,12 @@ class ByteBuddyProxyProviderTest {
         int count = 0;
         public int increment() { return ++count; }
         public void boom() { throw new IllegalStateException("real-boom"); }
+        public void checkedBoom() throws CheckedBoom { throw new CheckedBoom("checked-boom"); }
+        public void errorBoom() { throw new AssertionError("error-boom"); }
+    }
+
+    static class CheckedBoom extends Exception {
+        CheckedBoom(String message) { super(message); }
     }
 
     static class RecordingInterceptor implements MethodInterceptor {
@@ -75,11 +85,36 @@ class ByteBuddyProxyProviderTest {
         assertEquals("real-boom", ex.getMessage());
     }
 
+    @Test
+    void delegatingProxy_checkedExceptionAndErrorFromDelegate_propagateUnwrappedThroughInterceptors() {
+        Counter proxy = provider.createDelegatingProxy(Counter.class, new Counter(),
+                List.of(new RecordingInterceptor(), new RecordingInterceptor()));
+
+        CheckedBoom checked = assertThrows(CheckedBoom.class, proxy::checkedBoom);
+        assertEquals("checked-boom", checked.getMessage());
+        assertThrows(AssertionError.class, proxy::errorBoom);
+    }
+
+    @Test
+    void delegatingProxy_interceptorsRunInOrder_aroundTheTarget() {
+        List<String> trace = new ArrayList<>();
+        MethodInterceptor outer = inv -> { trace.add("outer"); return inv.proceed(); };
+        MethodInterceptor inner = inv -> { trace.add("inner"); return inv.proceed(); };
+        Counter delegate = new Counter();
+
+        Counter proxy = provider.createDelegatingProxy(Counter.class, delegate, List.of(outer, inner));
+
+        assertEquals(1, proxy.increment());
+        assertEquals(List.of("outer", "inner"), trace);
+        assertEquals(1, delegate.count);
+    }
+
     // -----------------------------------------------------------------------
     // createConfigurationProxy — @Light method caching
     // -----------------------------------------------------------------------
 
     @Configuration
+    @ComponentScan(basePackages = "io.lumen.aop.noscan") // don't pick up FailingFactoryConfig
     static class AppConfig {
         @Light
         public Counter counter() {
@@ -101,6 +136,49 @@ class ByteBuddyProxyProviderTest {
         Counter second = config.counter();
 
         assertSame(first, second, "@Light method must return the same instance on repeated calls");
+    }
+
+    static class FactoryFailure extends RuntimeException {
+        FactoryFailure(String message) { super(message); }
+    }
+
+    @Configuration
+    @ComponentScan(basePackages = "io.lumen.aop.noscan")
+    static class FailingFactoryConfig {
+        @Light
+        public Counter counter() {
+            throw new FactoryFailure("factory-boom");
+        }
+    }
+
+    @Test
+    void lightFactoryMethodThrows_userExceptionIsInTheCauseChain_withoutReflectionWrapper() {
+        AnnotationApplicationContext ctx = new AnnotationApplicationContext();
+        ctx.scan(FailingFactoryConfig.class);
+
+        RuntimeException ex = assertThrows(RuntimeException.class, ctx::initialize);
+
+        Throwable failure = ex;
+        while (failure != null && !(failure instanceof FactoryFailure)) {
+            assertFalse(failure instanceof InvocationTargetException,
+                    "InvocationTargetException must not appear in the cause chain");
+            failure = failure.getCause();
+        }
+        assertNotNull(failure, "the exception the @Light method threw must be in the cause chain");
+        assertEquals("factory-boom", failure.getMessage());
+    }
+
+    @Configuration
+    @ComponentScan(basePackages = "io.lumen.aop.noscan")
+    static class FailingConstructorConfig {
+        FailingConstructorConfig() { throw new FactoryFailure("config-ctor-boom"); }
+    }
+
+    @Test
+    void configurationClassConstructorThrows_userExceptionPropagatesUnwrapped() {
+        FactoryFailure ex = assertThrows(FactoryFailure.class,
+                () -> provider.createConfigurationProxy(FailingConstructorConfig.class, null));
+        assertEquals("config-ctor-boom", ex.getMessage());
     }
 
     // -----------------------------------------------------------------------
@@ -141,33 +219,22 @@ class ByteBuddyProxyProviderTest {
     // createLazyProxy — deferred initialisation
     // -----------------------------------------------------------------------
 
-    static class ExpensiveService {
-        static int instantiations = 0;
-        public ExpensiveService() { instantiations++; }
-        public String work() { return "done"; }
-    }
-
     @Test
-    void lazyProxy_defersInstantiation_untilFirstCall() {
+    void lazyProxy_resolvesDelegateOnFirstCall_andPropagatesItsExceptionsUnwrapped() throws Exception {
         DefaultApplicationContext ctx = new DefaultApplicationContext();
-        ctx.register(ExpensiveService.class);
-        ExpensiveService.instantiations = 0;
-
-        // Retrieve as a lazy proxy — the container hasn't initialized yet at this point,
-        // so we test the general principle: proxy instantiates delegate on first method call.
+        ctx.register(Counter.class);
         ctx.initialize();
-        ExpensiveService.instantiations = 0;
+        LightContainer container = ctx.getLightContainer();
+        LightInstance light = container.getLights().values().stream()
+                .filter(l -> l.getType() == Counter.class)
+                .findFirst().orElseThrow();
 
-        var lightContainer = ctx.getLightContainer();
-        var light = lightContainer.internals().getLightInstance(
-                ExpensiveService.class.getSimpleName().substring(0, 1).toLowerCase()
-                        + ExpensiveService.class.getSimpleName().substring(1));
+        Counter lazy = provider.createLazyProxy(container, light, Counter.class);
 
-        // The real instance is already created by initialize(), so we focus on
-        // the ITE unwrapping behavior in the lazy interceptor:
-        Counter delegate = new Counter();
-        Counter proxy = provider.createDelegatingProxy(Counter.class, delegate, List.of());
-        IllegalStateException ex = assertThrows(IllegalStateException.class, proxy::boom);
-        assertEquals("real-boom", ex.getMessage());
+        assertEquals(1, lazy.increment());
+        assertEquals(1, ctx.getLight(Counter.class).count, "calls must reach the container's instance");
+        assertThrows(IllegalStateException.class, lazy::boom);
+        CheckedBoom checked = assertThrows(CheckedBoom.class, lazy::checkedBoom);
+        assertEquals("checked-boom", checked.getMessage());
     }
 }

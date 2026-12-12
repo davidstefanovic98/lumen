@@ -31,4 +31,23 @@ class ObjectBinderTest {
         assertEquals("123", result.id, "field declared on the DTO superclass should be bound");
         assertEquals("bob", result.name, "field declared on the DTO itself should be bound");
     }
+
+    public record RangeDto(Integer min, Integer max) {
+        public RangeDto {
+            if (min > max) throw new IllegalArgumentException("min must not exceed max");
+        }
+    }
+
+    @Test
+    void bind_constructorRejectsValues_causeIsTheConstructorsOwnException() {
+        var request = requestWithParams(java.util.Map.of("min", "5", "max", "1"));
+        when(request.getParameterMap()).thenReturn(java.util.Map.of());
+
+        var ex = assertThrows(io.lumen.web.exception.BindRequestParamException.class,
+                () -> ObjectBinder.bind(RangeDto.class, request));
+
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause(),
+                "the cause must be what the DTO constructor threw, not InvocationTargetException");
+        assertEquals("min must not exceed max", ex.getCause().getMessage());
+    }
 }

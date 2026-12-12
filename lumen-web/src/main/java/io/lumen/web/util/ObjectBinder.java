@@ -74,13 +74,13 @@ public final class ObjectBinder {
                 }
 
                 if (missing.isEmpty()) {
-                    return ctor.newInstance(args);
+                    return ReflectionUtil.newInstanceUnwrapped(ctor, args);
                 }
             }
 
             Object instance;
             try {
-                instance = type.getDeclaredConstructor().newInstance();
+                instance = ReflectionUtil.newInstanceUnwrapped(type.getDeclaredConstructor());
             } catch (NoSuchMethodException e) {
                 throw new BindRequestParamException(
                         "Cannot bind type " + type.getName() +
@@ -106,11 +106,13 @@ public final class ObjectBinder {
 
             return instance;
 
-        } catch (Exception e) {
+        } catch (Error e) {
+            throw e;
+        } catch (Throwable t) {
             throw new BindRequestParamException(
                     "Failed to bind request parameters to type " + type.getName() +
                             ". Available parameters: " + request.getParameterMap().keySet(),
-                    e
+                    t
             );
         }
     }

@@ -5,6 +5,7 @@ import io.lumen.core.event.ApplicationEvent;
 import io.lumen.core.event.ApplicationEventPublisher;
 import io.lumen.core.logging.Logger;
 import io.lumen.core.logging.LoggerFactory;
+import io.lumen.core.util.ReflectionUtil;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -31,15 +32,17 @@ public class ApplicationEventMulticaster implements ApplicationEventPublisher {
         void invokeIfSupports(ApplicationEvent event) {
             try {
                 if (method.getParameterCount() == 0) {
-                    method.invoke(bean);
+                    ReflectionUtil.invokeUnwrapped(method, bean);
                 } else if (method.getParameterCount() == 1
                         && method.getParameterTypes()[0].isAssignableFrom(event.getClass())) {
-                    method.invoke(bean, event);
+                    ReflectionUtil.invokeUnwrapped(method, bean, event);
                 }
-            } catch (Exception e) {
-                Logger log = LoggerFactory.getLogger(ApplicationEventMulticaster.class);
-                log.error("Error invoking @EventListener {}.{}: {}",
-                        bean.getClass().getSimpleName(), method.getName(), e.getMessage(), e);
+            } catch (Error e) {
+                throw e;
+            } catch (Throwable t) {
+                logger.error("Error invoking @EventListener {}.{}: {}",
+                        ReflectionUtil.getUserClass(bean.getClass()).getSimpleName(), method.getName(),
+                        t.getMessage(), t);
             }
         }
     }

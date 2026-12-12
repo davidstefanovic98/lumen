@@ -4,6 +4,7 @@ import io.lumen.core.annotation.Inject;
 import io.lumen.core.component.LightContainer;
 import io.lumen.core.component.LightInstance;
 import io.lumen.core.exception.LightInstantiationException;
+import io.lumen.core.util.ReflectionUtil;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -27,14 +28,15 @@ public class SetterInjectionStep implements InjectionStep {
                 );
             }
 
-            method.setAccessible(true);
             Parameter param = method.getParameters()[0];
             Optional<Object> valueOpt = InjectionUtils.resolveOptional(method, param.getType(), container);
             if (valueOpt.isPresent()) {
                 try {
-                    method.invoke(instance, valueOpt.get());
-                } catch (Exception e) {
-                    throw new LightInstantiationException("Failed to inject setter " + method, e);
+                    ReflectionUtil.invokeUnwrapped(method, instance, valueOpt.get());
+                } catch (Error e) {
+                    throw e;
+                } catch (Throwable t) {
+                    throw new LightInstantiationException("Failed to inject setter " + method, t);
                 }
             }
         }

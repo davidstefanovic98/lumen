@@ -3,6 +3,7 @@ package io.lumen.gleam.ast;
 import io.lumen.gleam.EvaluationException;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 /**
@@ -32,8 +33,7 @@ final class PropertyAccessor {
                 return m.invoke(target);
             } catch (NoSuchMethodException ignored) {
             } catch (Exception e) {
-                throw new EvaluationException("Error accessing '" + name + "' on "
-                        + type.getSimpleName() + ": " + e.getMessage(), e);
+                throw failure("Error accessing '" + name + "' on " + type.getSimpleName(), e);
             }
         }
 
@@ -61,12 +61,25 @@ final class PropertyAccessor {
                 m.setAccessible(true);
                 return m.invoke(target, coerce(args, m.getParameterTypes()));
             } catch (Exception e) {
-                throw new EvaluationException("Error invoking '" + name + "': " + e.getMessage(), e);
+                throw failure("Error invoking '" + name + "'", e);
             }
         }
         throw new EvaluationException(
                 "No method '" + name + "' with " + args.length + " arg(s) on "
                 + target.getClass().getSimpleName());
+    }
+
+    /**
+     * Reports the exception the invoked getter/method itself threw, not the
+     * {@link InvocationTargetException} wrapper (whose message is always {@code null}); an
+     * {@link Error} propagates as-is. This is the same unwrapping as lumen-core's
+     * {@code ReflectionUtil.invokeUnwrapped}, duplicated on purpose: lumen-gleam has no
+     * dependencies, not even on lumen-core, and one catch clause doesn't justify adding one.
+     */
+    private static EvaluationException failure(String context, Exception e) {
+        Throwable cause = e instanceof InvocationTargetException ite ? ite.getTargetException() : e;
+        if (cause instanceof Error error) throw error;
+        return new EvaluationException(context + ": " + cause.getMessage(), cause);
     }
 
     /** Lightweight coercion: convert String → Number when needed. */

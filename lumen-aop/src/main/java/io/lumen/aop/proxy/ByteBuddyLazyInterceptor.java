@@ -2,11 +2,11 @@ package io.lumen.aop.proxy;
 
 import io.lumen.core.component.LightContainer;
 import io.lumen.core.component.LightInstance;
+import io.lumen.core.util.ReflectionUtil;
 import net.bytebuddy.implementation.bind.annotation.AllArguments;
 import net.bytebuddy.implementation.bind.annotation.Origin;
 import net.bytebuddy.implementation.bind.annotation.RuntimeType;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 public class ByteBuddyLazyInterceptor {
@@ -32,10 +32,6 @@ public class ByteBuddyLazyInterceptor {
                 throw new IllegalStateException("Lazy dependency '" + light.getName() + "' not found in container.");
             }
         }
-        try {
-            return method.invoke(delegate, args);
-        } catch (InvocationTargetException e) {
-            throw e.getCause();
-        }
+        return ReflectionUtil.invokeUnwrapped(method, delegate, args);
     }
 }

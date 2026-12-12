@@ -3,6 +3,7 @@ package io.lumen.async;
 import io.lumen.async.annotation.Scheduled;
 import io.lumen.core.logging.Logger;
 import io.lumen.core.logging.LoggerFactory;
+import io.lumen.core.util.ReflectionUtil;
 
 import java.lang.reflect.Method;
 
@@ -12,10 +13,14 @@ record ScheduledTask(Object bean, Method method, Scheduled annotation) {
 
     void run() {
         try {
-            method.invoke(bean);
-        } catch (Exception e) {
+            ReflectionUtil.invokeUnwrapped(method, bean);
+        } catch (Throwable t) {
+            // Deliberately Throwable, Errors included: anything escaping run() makes the
+            // ScheduledExecutorService silently cancel every future execution of this task
+            // (Spring's scheduler suppresses-and-logs for the same reason).
             logger.error("@Scheduled method {}.{} threw: {}",
-                    bean.getClass().getSimpleName(), method.getName(), e.getMessage(), e);
+                    ReflectionUtil.getUserClass(bean.getClass()).getSimpleName(), method.getName(),
+                    t.getMessage(), t);
         }
     }
 

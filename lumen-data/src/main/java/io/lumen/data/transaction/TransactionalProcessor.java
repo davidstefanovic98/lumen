@@ -25,7 +25,7 @@ public class TransactionalProcessor implements LightProcessor {
         @SuppressWarnings("unchecked")
         Class<Object> rawType = (Class<Object>) type;
         return ProxyFactory.createDelegatingProxy(rawType, instance,
-                List.of(new TransactionalInterceptor(container, instance)));
+                List.of(new TransactionalInterceptor(container, type)));
     }
 
     private boolean needsProxy(Class<?> type) {

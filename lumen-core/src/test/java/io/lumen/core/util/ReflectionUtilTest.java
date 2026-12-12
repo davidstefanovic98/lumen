@@ -64,4 +64,77 @@ class ReflectionUtilTest {
     void getUserClass_nonProxyClass_returnsItself() {
         assertEquals(RealController.class, ReflectionUtil.getUserClass(RealController.class));
     }
+    
+    static class CheckedFailure extends Exception {
+        CheckedFailure(String message) { super(message); }
+    }
+
+    static class Target {
+        public String echo(String s) { return "echo:" + s; }
+        public void throwChecked() throws CheckedFailure { throw new CheckedFailure("checked"); }
+        public void throwUnchecked() { throw new IllegalStateException("unchecked"); }
+        public void throwError() { throw new AssertionError("error"); }
+        private String hidden() { return "hidden"; }
+    }
+
+    @Test
+    void invokeUnwrapped_returnsTheMethodsResult() throws Throwable {
+        Method echo = Target.class.getMethod("echo", String.class);
+
+        assertEquals("echo:x", ReflectionUtil.invokeUnwrapped(echo, new Target(), "x"));
+    }
+
+    @Test
+    void invokeUnwrapped_checkedExceptionFromTarget_propagatesAsItself() throws Exception {
+        Method m = Target.class.getMethod("throwChecked");
+
+        CheckedFailure ex = assertThrows(CheckedFailure.class,
+                () -> ReflectionUtil.invokeUnwrapped(m, new Target()));
+        assertEquals("checked", ex.getMessage());
+    }
+
+    @Test
+    void invokeUnwrapped_uncheckedExceptionFromTarget_propagatesAsItself() throws Exception {
+        Method m = Target.class.getMethod("throwUnchecked");
+
+        assertThrows(IllegalStateException.class, () -> ReflectionUtil.invokeUnwrapped(m, new Target()));
+    }
+
+    @Test
+    void invokeUnwrapped_errorFromTarget_propagatesAsItself() throws Exception {
+        Method m = Target.class.getMethod("throwError");
+
+        assertThrows(AssertionError.class, () -> ReflectionUtil.invokeUnwrapped(m, new Target()));
+    }
+
+    @Test
+    void invokeUnwrapped_makesNonPublicMethodsAccessible() throws Throwable {
+        Method hidden = Target.class.getDeclaredMethod("hidden");
+
+        assertEquals("hidden", ReflectionUtil.invokeUnwrapped(hidden, new Target()));
+    }
+
+    static class Constructed {
+        final String value;
+        Constructed(String value) {
+            if (value.isEmpty()) throw new IllegalArgumentException("ctor-boom");
+            this.value = value;
+        }
+    }
+
+    @Test
+    void newInstanceUnwrapped_returnsTheNewInstance() throws Throwable {
+        var ctor = Constructed.class.getDeclaredConstructor(String.class);
+
+        assertEquals("x", ReflectionUtil.newInstanceUnwrapped(ctor, "x").value);
+    }
+
+    @Test
+    void newInstanceUnwrapped_exceptionFromConstructor_propagatesAsItself() throws Exception {
+        var ctor = Constructed.class.getDeclaredConstructor(String.class);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> ReflectionUtil.newInstanceUnwrapped(ctor, ""));
+        assertEquals("ctor-boom", ex.getMessage());
+    }
 }

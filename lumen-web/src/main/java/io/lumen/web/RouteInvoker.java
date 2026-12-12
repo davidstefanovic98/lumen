@@ -1,5 +1,6 @@
 package io.lumen.web;
 
+import io.lumen.core.util.ReflectionUtil;
 import io.lumen.web.argument.CompositeMethodArgumentResolver;
 import io.lumen.web.handler.ResponseBodyWriter;
 import io.lumen.web.handler.RestResultHandler;
@@ -9,7 +10,6 @@ import jakarta.servlet.AsyncContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -52,12 +52,11 @@ public class RouteInvoker {
 
         Object returnValue;
         try {
-            returnValue = route.getMethod().invoke(route.getController(), args);
-        } catch (InvocationTargetException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof RuntimeException re) throw re;
-            if (cause instanceof Exception ex) throw ex;
-            throw new RuntimeException(cause);
+            returnValue = ReflectionUtil.invokeUnwrapped(route.getMethod(), route.getController(), args);
+        } catch (Exception e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException(t);
         }
 
         if (returnValue instanceof CompletableFuture<?> future) {
