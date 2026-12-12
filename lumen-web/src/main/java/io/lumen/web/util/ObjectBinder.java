@@ -3,6 +3,7 @@ package io.lumen.web.util;
 import io.lumen.core.util.ParameterNameDiscoverer;
 import io.lumen.core.util.ReflectionUtil;
 import io.lumen.web.exception.BindRequestParamException;
+import io.lumen.web.exception.TypeConversionException;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.lang.reflect.Constructor;
@@ -51,7 +52,10 @@ public final class ObjectBinder {
      * @param type    the class to bind to
      * @param request the HTTP request containing parameters
      * @return a populated instance of the specified type
-     * @throws BindRequestParamException if binding fails or no suitable constructor is available
+     * @throws TypeConversionException if a request parameter can't be converted to its field or
+     *         constructor parameter's type (a client error, 400)
+     * @throws BindRequestParamException if binding fails otherwise, e.g. no suitable constructor is
+     *         available or the type's constructor rejects the values
      */
     public static Object bind(Class<?> type, HttpServletRequest request) {
         try {
@@ -106,7 +110,9 @@ public final class ObjectBinder {
 
             return instance;
 
-        } catch (Error e) {
+        } catch (TypeConversionException | Error e) {
+            // A value the client sent that doesn't convert keeps its own 400; wrapping it in
+            // BindRequestParamException (no @ResponseStatus) would turn it into a 500
             throw e;
         } catch (Throwable t) {
             throw new BindRequestParamException(

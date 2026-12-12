@@ -74,6 +74,11 @@ final class EmbeddedLumenServer implements AutoCloseable {
      * route at {@code pathPrefix + "/" + methodName}.
      */
     static EmbeddedLumenServer start(Object controller, String pathPrefix, Object... advices) throws Exception {
+        return startWithAsyncTimeout(controller, pathPrefix, 30_000, advices);
+    }
+
+    /** As {@link #start(Object, String, Object...)}, with {@code CompletableFuture} handlers timing out after {@code asyncTimeoutMillis}. */
+    static EmbeddedLumenServer startWithAsyncTimeout(Object controller, String pathPrefix, long asyncTimeoutMillis, Object... advices) throws Exception {
         RouteRegistry registry = new RouteRegistry();
         for (var method : controller.getClass().getDeclaredMethods()) {
             if (!java.lang.reflect.Modifier.isPublic(method.getModifiers())) continue;
@@ -88,9 +93,9 @@ final class EmbeddedLumenServer implements AutoCloseable {
         ResponseBodyWriter bodyWriter = new ResponseBodyWriter(new HttpMessageConverterRegistry());
         // What LumenWebModule collects from the container once LumenSecurityModule has registered its matcher
         CompositeExceptionResolver exceptionResolver = new CompositeExceptionResolver(adviceRegistry, bodyWriter,
-                () -> List.of(new SecurityExceptionMatcher()));
+                () -> List.of(new SecurityExceptionMatcher()), false);
         DispatcherServlet dispatcher = new DispatcherServlet(registry, exceptionResolver,
-                new RouteInvoker(bodyWriter, new CompositeMethodArgumentResolver()),
+                new RouteInvoker(bodyWriter, new CompositeMethodArgumentResolver(), asyncTimeoutMillis),
                 mock(ResourceProvider.class), new StaticResourceResultHandler());
 
         LumenSecurityFilter securityFilter = new LumenSecurityFilter(List.of(new SecurityFilterChain("/**", List.of(

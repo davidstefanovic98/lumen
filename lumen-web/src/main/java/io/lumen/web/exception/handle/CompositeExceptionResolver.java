@@ -20,7 +20,7 @@ import java.util.function.Supplier;
  *       This runs <em>after</em> the specific resolvers, so a user's own handler for such an
  *       exception wins - the same precedence as Spring MVC;</li>
  *   <li>{@link DefaultExceptionResolver} terminates the chain ({@code @ResponseStatus} on the
- *       exception type, otherwise a logged 500).</li>
+ *       exception type, otherwise a logged 500 whose body hides the exception's message).</li>
  * </ol>
  * Unless step 2 applies, {@link #resolve} always writes a response, so callers never need an
  * "unresolved" fallback of their own.
@@ -30,9 +30,14 @@ public class CompositeExceptionResolver {
     private final Supplier<List<FilterChainExceptionMatcher>> filterChainMatchers;
     private final DefaultExceptionResolver terminal;
 
+    /**
+     * @param includeExceptionMessage whether an unhandled exception's message is written into the 500
+     *        body ({@code lumen.web.error.include-message}); off by default, see {@link DefaultExceptionResolver}
+     */
     public CompositeExceptionResolver(ControllerAdviceRegistry adviceRegistry,
                                       ResponseBodyWriter bodyWriter,
-                                      Supplier<List<FilterChainExceptionMatcher>> filterChainMatchers) {
+                                      Supplier<List<FilterChainExceptionMatcher>> filterChainMatchers,
+                                      boolean includeExceptionMessage) {
         ErrorResponseWriter errorWriter = new ErrorResponseWriter(bodyWriter);
         List<ExceptionResolver> list = new ArrayList<>();
         list.add(new GlobalExceptionHandleResolver(adviceRegistry, bodyWriter));
@@ -40,7 +45,7 @@ public class CompositeExceptionResolver {
 
         this.resolvers = list;
         this.filterChainMatchers = filterChainMatchers;
-        this.terminal = new DefaultExceptionResolver(errorWriter);
+        this.terminal = new DefaultExceptionResolver(errorWriter, includeExceptionMessage);
     }
 
     /**

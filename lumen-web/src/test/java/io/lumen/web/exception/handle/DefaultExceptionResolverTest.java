@@ -29,7 +29,7 @@ class DefaultExceptionResolverTest {
     }
 
     private final DefaultExceptionResolver resolver = new DefaultExceptionResolver(
-            new ErrorResponseWriter(new ResponseBodyWriter(new HttpMessageConverterRegistry())));
+            new ErrorResponseWriter(new ResponseBodyWriter(new HttpMessageConverterRegistry())), false);
 
     private HttpServletRequest request;
     private HttpServletResponse response;
@@ -69,12 +69,13 @@ class DefaultExceptionResolverTest {
     }
 
     @Test
-    void resolve_unannotatedException_defaultsTo500() {
+    void resolve_unannotatedException_defaultsTo500_withoutItsMessage() {
         boolean handled = resolver.resolve(request, response, new IllegalStateException("boom"));
 
         assertTrue(handled);
         verify(response).setStatus(500);
-        assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"boom\"}", body.body());
+        assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"Internal Server Error\"}",
+                body.body());
     }
 
     @Test
@@ -90,11 +91,11 @@ class DefaultExceptionResolverTest {
     void resolve_messageWithJsonSpecialCharacters_producesValidEscapedJson() {
         String message = "bad \"quoted\" value \\ with\nnewline";
 
-        resolver.resolve(request, response, new IllegalStateException(message));
+        resolver.resolve(request, response, new TypeConversionException(message, null));
 
         // Hand-built JSON used to break on a '"' in the message; Jackson escapes it properly
         JsonNode json = new ObjectMapper().readTree(body.body());
-        assertEquals(500, json.get("status").asInt());
+        assertEquals(400, json.get("status").asInt());
         assertEquals(message, json.get("message").asString());
     }
 

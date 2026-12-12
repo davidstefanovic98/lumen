@@ -6,6 +6,7 @@ import io.lumen.core.annotation.Order;
 import io.lumen.core.component.LightContainer;
 import io.lumen.core.component.LightInstance;
 import io.lumen.core.component.processor.LightProcessor;
+import io.lumen.core.context.Environment;
 import io.lumen.core.util.ReflectionUtil;
 import io.lumen.core.util.Suppliers;
 import io.lumen.web.annotation.Controller;
@@ -27,8 +28,16 @@ import io.lumen.web.resource.ResourceProvider;
 @Order(1)
 public class LumenWebModule implements LumenModule {
 
+    static final String INCLUDE_MESSAGE_PROPERTY = "lumen.web.error.include-message";
+    static final String ASYNC_TIMEOUT_PROPERTY = "lumen.web.async.timeout-ms";
+    private static final long DEFAULT_ASYNC_TIMEOUT_MS = 30_000;
+
     @Override
     public void init(LightContainer container, String... basePackages) {
+        Environment env = container.getLight(Environment.class);
+        boolean includeExceptionMessage = includeExceptionMessage(env);
+        Long asyncTimeout = env.getProperty(ASYNC_TIMEOUT_PROPERTY, Long.class);
+
         RouteRegistry registry = new RouteRegistry();
         HttpMessageConverterRegistry converterRegistry = new HttpMessageConverterRegistry();
         CompositeMethodArgumentResolver argumentResolver = new CompositeMethodArgumentResolver();
@@ -41,8 +50,9 @@ public class LumenWebModule implements LumenModule {
         // Matchers are contributed by other modules (e.g. lumen-security) and by user lights, so
         // they're collected on first use - after the container is initialized - not here.
         CompositeExceptionResolver exceptionResolver = new CompositeExceptionResolver(adviceRegistry, bodyWriter,
-                Suppliers.memoize(() -> container.getLights(FilterChainExceptionMatcher.class)));
-        RouteInvoker invoker = new RouteInvoker(bodyWriter, argumentResolver);
+                Suppliers.memoize(() -> container.getLights(FilterChainExceptionMatcher.class)), includeExceptionMessage);
+        RouteInvoker invoker = new RouteInvoker(bodyWriter, argumentResolver,
+                asyncTimeout != null ? asyncTimeout : DEFAULT_ASYNC_TIMEOUT_MS);
 
         container.registerExternalInstance(RouteRegistry.class, registry);
         container.registerExternalInstance(HttpMessageConverterRegistry.class, converterRegistry);
@@ -78,5 +88,16 @@ public class LumenWebModule implements LumenModule {
                 return instance;
             }
         });
+    }
+
+    /** {@code never} (default) or {@code always}; anything else fails startup rather than silently meaning one of them. */
+    private static boolean includeExceptionMessage(Environment env) {
+        String value = env.getProperty(INCLUDE_MESSAGE_PROPERTY, "never");
+        return switch (value) {
+            case "never" -> false;
+            case "always" -> true;
+            default -> throw new IllegalArgumentException(
+                    INCLUDE_MESSAGE_PROPERTY + "='" + value + "' is not valid; use 'never' or 'always'");
+        };
     }
 }

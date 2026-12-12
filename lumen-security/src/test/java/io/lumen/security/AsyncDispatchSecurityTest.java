@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.http.HttpResponse;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,13 +37,20 @@ class AsyncDispatchSecurityTest {
             invocations.incrementAndGet();
             return CompletableFuture.supplyAsync(() -> { throw new IllegalStateException("async-boom"); });
         }
+
+        public CompletableFuture<String> slow() {
+            return CompletableFuture.supplyAsync(() -> "too-late",
+                    CompletableFuture.delayedExecutor(ASYNC_TIMEOUT_MS * 4, TimeUnit.MILLISECONDS));
+        }
     }
+
+    static final long ASYNC_TIMEOUT_MS = 500;
 
     private static EmbeddedLumenServer server;
 
     @BeforeAll
     static void startServer() throws Exception {
-        server = EmbeddedLumenServer.start(new AsyncController(), "/async");
+        server = EmbeddedLumenServer.startWithAsyncTimeout(new AsyncController(), "/async", ASYNC_TIMEOUT_MS);
     }
 
     @AfterAll
@@ -75,6 +83,17 @@ class AsyncDispatchSecurityTest {
         HttpResponse<String> response = server.get("/async/boom");
 
         assertEquals(500, response.statusCode());
-        assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"async-boom\"}", response.body());
+        // An unhandled exception's message stays in the server log, not the response
+        assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"Internal Server Error\"}",
+                response.body());
+    }
+
+    @Test
+    void futureNotCompletingInTime_isA503ThroughTheExceptionResolvers_notTheContainersBareError() throws Exception {
+        HttpResponse<String> response = server.get("/async/slow");
+
+        assertEquals(503, response.statusCode());
+        assertEquals("{\"status\":503,\"error\":\"Service Unavailable\",\"message\":\"Async request did not complete within "
+                + ASYNC_TIMEOUT_MS + " ms\"}", response.body());
     }
 }
