@@ -3,6 +3,7 @@ package io.lumen.web.argument;
 import io.lumen.core.component.LightContainer;
 import io.lumen.core.util.ParameterNameDiscoverer;
 import io.lumen.web.annotation.RequestPart;
+import io.lumen.web.exception.MissingRequestPartException;
 import io.lumen.web.exception.MultipartResolveException;
 import io.lumen.web.http.MediaType;
 import io.lumen.web.multipart.MultipartConfig;
@@ -87,13 +88,13 @@ public class MultipartArgumentResolver implements MethodArgumentResolver {
             }
 
             if (resolvedValue == null && required) {
-                throw new MultipartResolveException("Required request part '" + partName + "' is not present");
+                throw new MissingRequestPartException("Required request part '" + partName + "' is not present");
             }
             return resolvedValue;
         } catch (MultipartResolveException e) {
             throw e;
         } catch (Exception e) {
-            throw new MultipartResolveException("Failed to resolve multipart parameter [" + parameter.getName() + "]: " + e.getMessage());
+            throw new MultipartResolveException("Failed to resolve multipart parameter [" + parameter.getName() + "]: " + e.getMessage(), e);
         }
     }
 

@@ -50,4 +50,28 @@ class ObjectBinderTest {
                 "the cause must be what the DTO constructor threw, not InvocationTargetException");
         assertEquals("min must not exceed max", ex.getCause().getMessage());
     }
+
+    public record AgeDto(Integer age) {}
+
+    public static class MutableAgeDto {
+        public Integer age;
+    }
+
+    @Test
+    void bind_unconvertibleConstructorValue_propagatesTypeConversionException() {
+        var request = requestWithParams(java.util.Map.of("age", "abc"));
+
+        // TypeConversionException carries @ResponseStatus(400); wrapping it in
+        // BindRequestParamException (no status) turned a client error into a 500
+        assertThrows(io.lumen.web.exception.TypeConversionException.class,
+                () -> ObjectBinder.bind(AgeDto.class, request));
+    }
+
+    @Test
+    void bind_unconvertibleFieldValue_propagatesTypeConversionException() {
+        var request = requestWithParams(java.util.Map.of("age", "abc"));
+
+        assertThrows(io.lumen.web.exception.TypeConversionException.class,
+                () -> ObjectBinder.bind(MutableAgeDto.class, request));
+    }
 }

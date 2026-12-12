@@ -3,11 +3,15 @@ package io.lumen.web;
 import io.lumen.web.argument.CompositeMethodArgumentResolver;
 import io.lumen.web.handler.ResponseBodyWriter;
 import io.lumen.web.http.HttpMessageConverterRegistry;
+import io.lumen.web.exception.AsyncRequestTimeoutException;
 import jakarta.servlet.AsyncContext;
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.lang.reflect.Method;
 import java.util.HashMap;
@@ -18,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class RouteInvokerTest {
+
+    static final long ASYNC_TIMEOUT_MS = 5_000;
 
     RouteInvoker invoker;
     HttpServletRequest request;
@@ -38,6 +44,11 @@ class RouteInvokerTest {
         public CompletableFuture<Void> futureReturnsNull() {
             return CompletableFuture.completedFuture(null);
         }
+
+        final CompletableFuture<String> pending = new CompletableFuture<>();
+        public CompletableFuture<String> futurePending() {
+            return pending;
+        }
     }
 
     TestController controller;
@@ -47,7 +58,7 @@ class RouteInvokerTest {
     void setUp() throws Exception {
         HttpMessageConverterRegistry converterRegistry = new HttpMessageConverterRegistry();
         ResponseBodyWriter bodyWriter = new ResponseBodyWriter(converterRegistry);
-        invoker = new RouteInvoker(bodyWriter, new CompositeMethodArgumentResolver());
+        invoker = new RouteInvoker(bodyWriter, new CompositeMethodArgumentResolver(), ASYNC_TIMEOUT_MS);
         controller = new TestController();
 
         response = mock(HttpServletResponse.class);
@@ -149,5 +160,54 @@ class RouteInvokerTest {
     @Test
     void resumeAsync_withoutStoredOutcome_returnsFalse() throws Exception {
         assertFalse(invoker.resumeAsync(request, response));
+    }
+
+    // --- async timeout ---
+
+    private AsyncListener startPendingAndCaptureListener() throws Exception {
+        invoker.invokeAndWrite(matchFor("futurePending"), request, response);
+        ArgumentCaptor<AsyncListener> listener = ArgumentCaptor.forClass(AsyncListener.class);
+        verify(asyncContext).addListener(listener.capture());
+        return listener.getValue();
+    }
+
+    @Test
+    void completableFuture_appliesTheConfiguredAsyncTimeout() throws Exception {
+        startPendingAndCaptureListener();
+
+        verify(asyncContext).setTimeout(ASYNC_TIMEOUT_MS);
+        verify(asyncContext, never()).dispatch();
+    }
+
+    @Test
+    void timeout_redispatchesWithAsyncRequestTimeoutException() throws Exception {
+        AsyncListener listener = startPendingAndCaptureListener();
+
+        listener.onTimeout(mock(AsyncEvent.class));
+
+        verify(asyncContext).dispatch();
+        assertThrows(AsyncRequestTimeoutException.class, () -> invoker.resumeAsync(request, response));
+    }
+
+    @Test
+    void futureCompletingAfterTimeout_doesNotDispatchAgain() throws Exception {
+        AsyncListener listener = startPendingAndCaptureListener();
+        listener.onTimeout(mock(AsyncEvent.class));
+
+        controller.pending.complete("too-late");
+
+        // a second dispatch() on an already-dispatched AsyncContext throws IllegalStateException
+        verify(asyncContext, times(1)).dispatch();
+    }
+
+    @Test
+    void futureCompletingAfterContainerError_doesNotDispatch() throws Exception {
+        AsyncListener listener = startPendingAndCaptureListener();
+        listener.onError(mock(AsyncEvent.class));
+
+        controller.pending.complete("too-late");
+
+        verify(asyncContext).complete();
+        verify(asyncContext, never()).dispatch();
     }
 }

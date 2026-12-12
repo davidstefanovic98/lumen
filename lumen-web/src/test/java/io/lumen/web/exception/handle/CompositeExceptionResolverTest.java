@@ -9,10 +9,15 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
+import io.lumen.web.exception.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -54,7 +59,7 @@ class CompositeExceptionResolverTest {
     private CompositeExceptionResolver resolver(Object... advices) {
         ControllerAdviceRegistry registry = new ControllerAdviceRegistry();
         for (Object advice : advices) registry.registerAdvice(advice);
-        return new CompositeExceptionResolver(registry, bodyWriter, () -> List.of(MATCHER));
+        return new CompositeExceptionResolver(registry, bodyWriter, () -> List.of(MATCHER), false);
     }
 
     @Test
@@ -96,11 +101,49 @@ class CompositeExceptionResolverTest {
     }
 
     @Test
-    void unclaimedException_isWrittenByTheTerminalResolver() throws Exception {
-        resolver().resolve(request, response, new IllegalStateException("boom"));
+    void unhandledException_500BodyHidesTheExceptionMessage() throws Exception {
+        resolver().resolve(request, response,
+                new IllegalStateException("could not execute statement [insert into users ...]"));
+
+        verify(response).setStatus(500);
+        assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"Internal Server Error\"}",
+                body.body());
+    }
+
+    @Test
+    void unhandledException_withIncludeMessage_500BodyShowsIt() throws Exception {
+        new CompositeExceptionResolver(new ControllerAdviceRegistry(), bodyWriter, List::of, true)
+                .resolve(request, response, new IllegalStateException("boom"));
 
         verify(response).setStatus(500);
         assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"boom\"}", body.body());
+    }
+
+    @Test
+    void responseStatusException_keepsItsClientFacingMessage() throws Exception {
+        resolver().resolve(request, response, new NotFoundException("No route for GET /x"));
+
+        verify(response).setStatus(404);
+        assertEquals("{\"status\":404,\"error\":\"Not Found\",\"message\":\"No route for GET /x\"}", body.body());
+    }
+
+    static Stream<Arguments> frameworkExceptionStatuses() {
+        return Stream.of(
+                Arguments.of(new HttpMessageNotReadableException("Failed to read request body", new RuntimeException()), 400),
+                Arguments.of(new MissingRequestParameterException("Missing required request parameter 'q'"), 400),
+                Arguments.of(new MissingRequestHeaderException("Missing required header 'X-Id'"), 400),
+                Arguments.of(new MissingRequestPartException("Required request part 'file' is not present"), 400),
+                Arguments.of(new HttpMediaTypeNotSupportedException("Content-Type 'text/xml' is not supported"), 415),
+                Arguments.of(new HttpMessageNotWritableException("Failed to write response body", new RuntimeException()), 500),
+                Arguments.of(new AsyncRequestTimeoutException("Async request timed out"), 503));
+    }
+
+    @ParameterizedTest
+    @MethodSource("frameworkExceptionStatuses")
+    void frameworkException_isWrittenWithItsHttpStatus(RuntimeException ex, int status) throws Exception {
+        resolver().resolve(request, response, ex);
+
+        verify(response).setStatus(status);
     }
 
     @Test
@@ -119,7 +162,7 @@ class CompositeExceptionResolverTest {
     void matchers_areCollectedLazilyAndOnlyWhenNeeded() throws Exception {
         AtomicInteger lookups = new AtomicInteger();
         CompositeExceptionResolver resolver = new CompositeExceptionResolver(
-                new ControllerAdviceRegistry(), bodyWriter, () -> { lookups.incrementAndGet(); return List.of(); });
+                new ControllerAdviceRegistry(), bodyWriter, () -> { lookups.incrementAndGet(); return List.of(); }, false);
 
         assertEquals(0, lookups.get(), "matchers must not be collected at construction time");
         resolver.resolve(request, response, new IllegalStateException("boom"));

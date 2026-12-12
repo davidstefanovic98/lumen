@@ -39,14 +39,14 @@ class DispatcherServletTest {
         HttpMessageConverterRegistry converterRegistry = new HttpMessageConverterRegistry();
         ControllerAdviceRegistry adviceRegistry = new ControllerAdviceRegistry();
         ResponseBodyWriter bodyWriter = new ResponseBodyWriter(converterRegistry);
-        invoker = spy(new RouteInvoker(bodyWriter, new CompositeMethodArgumentResolver()));
+        invoker = spy(new RouteInvoker(bodyWriter, new CompositeMethodArgumentResolver(), 30_000));
         resourceProvider = mock(ResourceProvider.class);
         when(resourceProvider.getResource(anyString())).thenReturn(null);
         when(resourceProvider.getWelcomePage()).thenReturn(null);
 
         servlet = new DispatcherServlet(
                 registry,
-                new CompositeExceptionResolver(adviceRegistry, bodyWriter, java.util.List::of),
+                new CompositeExceptionResolver(adviceRegistry, bodyWriter, java.util.List::of, false),
                 invoker,
                 resourceProvider,
                 new StaticResourceResultHandler()
@@ -105,7 +105,7 @@ class DispatcherServletTest {
         servlet.service(request, response);
 
         verify(response).setStatus(500);
-        assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"async-boom\"}",
+        assertEquals("{\"status\":500,\"error\":\"Internal Server Error\",\"message\":\"Internal Server Error\"}",
                 responseBody.body());
     }
 

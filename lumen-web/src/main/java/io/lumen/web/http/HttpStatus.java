@@ -12,7 +12,8 @@ public enum HttpStatus {
     NOT_ACCEPTABLE(406, "Not Acceptable"),
     UNSUPPORTED_MEDIA_TYPE(415, "Unsupported Media Type"),
     UNPROCESSABLE_ENTITY(422, "Unprocessable Entity"),
-    INTERNAL_SERVER_ERROR(500, "Internal Server Error");
+    INTERNAL_SERVER_ERROR(500, "Internal Server Error"),
+    SERVICE_UNAVAILABLE(503, "Service Unavailable");
 
     private final int value;
     private final String reason;
