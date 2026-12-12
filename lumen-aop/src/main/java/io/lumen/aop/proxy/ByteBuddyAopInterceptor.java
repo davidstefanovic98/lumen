@@ -20,6 +20,6 @@ public class ByteBuddyAopInterceptor {
 
     @RuntimeType
     public Object intercept(@Origin Method method, @AllArguments Object[] args, @SuperCall Callable<?> zuper) throws Throwable {
-        return new ReflectiveMethodInvocation(method, args, zuper, interceptors).proceed();
+        return new ReflectiveMethodInvocation(method, args, zuper::call, interceptors).proceed();
     }
 }

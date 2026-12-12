@@ -41,6 +41,13 @@ class GlobalExceptionHandleResolverTest {
         }
     }
 
+    static class ErrorThrowingAdvice {
+        @ExceptionHandler(OrderNotFoundException.class)
+        ResponseEntity<String> handle(OrderNotFoundException ex) {
+            throw new AssertionError("jvm-level failure");
+        }
+    }
+
     record ErrorBody(String code) {}
 
     static class PlainBodyAdvice {
@@ -130,5 +137,16 @@ class GlobalExceptionHandleResolverTest {
                         e.getLevel() == Level.ERROR && e.getThrowableProxy() != null
                                 && "advice itself is broken".equals(e.getThrowableProxy().getMessage())),
                 "a secondary exception from an @ExceptionHandler method must be logged, not silently discarded");
+    }
+
+    @Test
+    void resolve_handlerMethodThrowsError_propagatesInsteadOfBeingLoggedAndSwallowed() {
+        ControllerAdviceRegistry registry = new ControllerAdviceRegistry();
+        registry.registerAdvice(new ErrorThrowingAdvice());
+        GlobalExceptionHandleResolver resolver = new GlobalExceptionHandleResolver(registry, bodyWriter);
+
+        AssertionError error = assertThrows(AssertionError.class,
+                () -> resolver.resolve(request, response, new OrderNotFoundException("order-42")));
+        assertEquals("jvm-level failure", error.getMessage());
     }
 }

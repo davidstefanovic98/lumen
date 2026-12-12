@@ -10,9 +10,11 @@ import io.lumen.core.component.LightContainer;
 import io.lumen.core.component.LightDefinition;
 import io.lumen.core.component.LightFactory;
 import io.lumen.core.component.processor.LightProcessor;
+import io.lumen.core.exception.LightInstantiationException;
 import io.lumen.core.logging.Logger;
 import io.lumen.core.logging.LoggerFactory;
 import io.lumen.core.proxy.ProxyFactory;
+import io.lumen.core.util.ReflectionUtil;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -103,14 +105,16 @@ class ConfigProcessor {
     }
 
     private void processLightMethod(Method method, Object configInstance) {
-        method.setAccessible(true);
         boolean isPrimary = method.isAnnotationPresent(Primary.class);
         LightFactory factory = (ld) -> {
+            Object[] args = resolveMethodDependencies(method, container);
             try {
-                Object[] args = resolveMethodDependencies(method, container);
-                return method.invoke(configInstance, args);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
+                return ReflectionUtil.invokeUnwrapped(method, configInstance, args);
+            } catch (RuntimeException | Error e) {
+                throw e;
+            } catch (Throwable t) {
+                throw new LightInstantiationException("@Light method "
+                        + method.getDeclaringClass().getSimpleName() + "." + method.getName() + "() failed", t);
             }
         };
 

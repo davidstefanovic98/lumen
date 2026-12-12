@@ -7,7 +7,6 @@ import io.lumen.web.handler.ResponseBodyWriter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import java.lang.reflect.InvocationTargetException;
 
 public class GlobalExceptionHandleResolver implements ExceptionResolver {
 
@@ -34,21 +33,21 @@ public class GlobalExceptionHandleResolver implements ExceptionResolver {
 
         if (handler != null) {
             try {
-                Object result = handler.method().invoke(handler.light(), throwable);
+                Object result = ReflectionUtil.invokeUnwrapped(handler.method(), handler.light(), throwable);
                 bodyWriter.write(result, handler.method(), req, resp);
                 return true;
-            } catch (Exception e) {
-                Throwable cause = e instanceof InvocationTargetException ite ? ite.getTargetException() : e;
+            } catch (Error e) {
+                throw e;
+            } catch (Throwable t) {
                 logger.error("@ExceptionHandler {}.{}() threw while handling {}: {}",
                         ReflectionUtil.getUserClass(handler.light().getClass()).getSimpleName(),
-                        handler.method().getName(), throwable.getClass().getName(), cause.getMessage(), cause);
+                        handler.method().getName(), throwable.getClass().getName(), t.getMessage(), t);
                 return false;
             }
         }
 
-        Throwable nextToTry = (throwable instanceof InvocationTargetException ite)
-                ? ite.getTargetException()
-                : throwable.getCause();
+        // getCause() also unwraps an InvocationTargetException: it returns the target exception.
+        Throwable nextToTry = throwable.getCause();
 
         if (nextToTry != null && nextToTry != throwable) {
             return resolveRecursively(req, resp, nextToTry);

@@ -3,6 +3,7 @@ package io.lumen.core.component;
 import io.lumen.core.context.ApplicationContext;
 import io.lumen.core.context.ApplicationContextAware;
 import io.lumen.core.context.DefaultApplicationContext;
+import io.lumen.core.exception.LightInstantiationException;
 import io.lumen.core.exception.MissingDependencyException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -142,4 +143,24 @@ class LightInstantiatorTest {
     }
 
 
+
+    static class FailingConstructorLight {
+        FailingConstructorLight() { throw new IllegalStateException("ctor-boom"); }
+    }
+
+    @Test
+    void failingConstructor_reportsTheUserException_notTheReflectionWrapper() {
+        context.register(FailingConstructorLight.class);
+
+        LightInstantiationException ex = assertThrows(LightInstantiationException.class, context::initialize);
+
+        Throwable failure = ex;
+        while (failure != null && !(failure instanceof IllegalStateException)) {
+            assertFalse(failure instanceof java.lang.reflect.InvocationTargetException,
+                    "InvocationTargetException must not appear in the cause chain");
+            failure = failure.getCause();
+        }
+        assertNotNull(failure, "the exception the constructor threw must be in the cause chain");
+        assertEquals("ctor-boom", failure.getMessage());
+    }
 }

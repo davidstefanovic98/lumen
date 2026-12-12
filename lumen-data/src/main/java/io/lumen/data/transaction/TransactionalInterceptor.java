@@ -5,52 +5,52 @@ import io.lumen.core.interceptor.MethodInterceptor;
 import io.lumen.core.interceptor.MethodInvocation;
 import io.lumen.data.annotation.Transactional;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
+/**
+ * Runs the rest of the interceptor chain ({@link MethodInvocation#proceed()}) inside a
+ * transaction when the method or its class is {@code @Transactional}. Like every other Lumen
+ * interceptor it never invokes the target itself: the end of the chain does, and already
+ * delivers the target's own exception unwrapped.
+ */
 public class TransactionalInterceptor implements MethodInterceptor {
 
     private final LightContainer container;
-    private final Object target;
     private final Class<?> targetType;
     private LumenTransactionManager txManager;
 
-    public TransactionalInterceptor(LightContainer container, Object target) {
+    public TransactionalInterceptor(LightContainer container, Class<?> targetType) {
         this.container = container;
-        this.target = target;
-        this.targetType = target.getClass();
+        this.targetType = targetType;
     }
 
     @Override
     public Object invoke(MethodInvocation invocation) throws Throwable {
         Transactional tx = resolveTransactional(invocation.getMethod());
         if (tx == null) {
-            try {
-                return invocation.getMethod().invoke(target, invocation.getArguments());
-            } catch (InvocationTargetException ite) {
-                throw ite.getCause();
-            }
+            return invocation.proceed();
         }
-        return runInTransaction(invocation.getMethod(), invocation.getArguments(), tx);
-    }
 
-    private Object runInTransaction(Method method, Object[] args, Transactional tx) throws Throwable {
         LumenTransactionManager tm = transactionManager();
         TransactionStatus status = tm.getTransaction(tx);
+
+        Object result;
         try {
-            Object result = method.invoke(target, args);
+            result = invocation.proceed();
+        } catch (Throwable t) {
+            if (shouldRollback(t, tx)) tm.rollback(status);
+            else tm.commit(status);
+            throw t;
+        }
+
+        try {
             if (status.isRollbackOnly()) tm.rollback(status);
             else tm.commit(status);
-            return result;
-        } catch (InvocationTargetException ite) {
-            Throwable cause = ite.getCause();
-            if (shouldRollback(cause, tx)) tm.rollback(status);
-            else tm.commit(status);
-            throw cause;
         } catch (Throwable t) {
             tm.rollback(status);
             throw t;
         }
+        return result;
     }
 
     private Transactional resolveTransactional(Method interfaceMethod) {

@@ -1,9 +1,14 @@
 package io.lumen.async;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.lumen.async.annotation.Scheduled;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -111,6 +116,33 @@ class ScheduledTaskTest {
 
         Thread.sleep(400);
         assertTrue(counter.get() > 0, "Task should have fired after initialDelay elapsed");
+    }
+
+    static class FailingJob {
+        @Scheduled(fixedRate = 1000)
+        public void sync() { throw new IllegalStateException("job-boom"); }
+    }
+
+    @Test
+    void failingTask_logsTheJobsOwnException_notTheReflectionWrapper() throws Exception {
+        Logger logbackLogger = (Logger) LoggerFactory.getLogger(ScheduledTask.class);
+        ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
+        logAppender.start();
+        logbackLogger.addAppender(logAppender);
+        try {
+            var method = FailingJob.class.getMethod("sync");
+            new ScheduledTask(new FailingJob(), method, method.getAnnotation(Scheduled.class)).run();
+
+            ILoggingEvent error = logAppender.list.stream()
+                    .filter(e -> e.getLevel() == Level.ERROR)
+                    .findFirst().orElseThrow(() -> new AssertionError("task failure was not logged"));
+            assertTrue(error.getFormattedMessage().contains("job-boom"),
+                    "log line must carry the job's message, not the reflection wrapper's null: "
+                            + error.getFormattedMessage());
+            assertEquals(IllegalStateException.class.getName(), error.getThrowableProxy().getClassName());
+        } finally {
+            logbackLogger.detachAppender(logAppender);
+        }
     }
 
     // --- Helper to create a ScheduledTask around an arbitrary Runnable ---

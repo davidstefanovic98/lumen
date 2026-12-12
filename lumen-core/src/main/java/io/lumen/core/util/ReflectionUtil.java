@@ -244,6 +244,49 @@ public class ReflectionUtil {
         return null;
     }
 
+    /**
+     * Invokes {@code method} reflectively and, if the method itself throws, rethrows that exception
+     * as-is instead of the {@link InvocationTargetException} wrapper {@link Method#invoke} puts
+     * around it. This is the single implementation every framework call into user code goes
+     * through (proxy chains, controller and {@code @ExceptionHandler} methods, lifecycle callbacks,
+     * {@code @Light} factories, {@code @Scheduled}/{@code @EventListener} methods), so a user's
+     * {@code catch (TheirException e)} and the framework's own exception mapping see the real type,
+     * and log/error messages carry the real message rather than the wrapper's {@code null} one.
+     * <p>
+     * Failures of the reflective call itself ({@link IllegalAccessException},
+     * {@link IllegalArgumentException}) are framework defects, not user exceptions, and propagate
+     * unchanged. Non-public methods, or methods of non-public classes, are made accessible first.
+     */
+    public static Object invokeUnwrapped(Method method, Object target, Object... args) throws Throwable {
+        if (!Modifier.isPublic(method.getModifiers())
+                || !Modifier.isPublic(method.getDeclaringClass().getModifiers())) {
+            method.setAccessible(true);
+        }
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getTargetException();
+        }
+    }
+
+    /**
+     * The constructor counterpart of {@link #invokeUnwrapped}: if the constructor itself throws,
+     * that exception is rethrown as-is instead of {@link Constructor#newInstance}'s
+     * {@link InvocationTargetException} wrapper. Non-public constructors, or constructors of
+     * non-public classes, are made accessible first.
+     */
+    public static <T> T newInstanceUnwrapped(Constructor<T> constructor, Object... args) throws Throwable {
+        if (!Modifier.isPublic(constructor.getModifiers())
+                || !Modifier.isPublic(constructor.getDeclaringClass().getModifiers())) {
+            constructor.setAccessible(true);
+        }
+        try {
+            return constructor.newInstance(args);
+        } catch (InvocationTargetException e) {
+            throw e.getTargetException();
+        }
+    }
+
     public static boolean hasParameterAnnotationByName(Parameter parameter, String annotationClassName) {
         for (Annotation ann : parameter.getAnnotations()) {
             if (annotationClassName.equals(ann.annotationType().getName())) return true;

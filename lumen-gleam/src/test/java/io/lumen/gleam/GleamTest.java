@@ -152,6 +152,23 @@ class GleamTest {
             ctx.setVariable("p", new Person("Alice", new Address("Berlin")));
             assertEquals("Berlin", eval("#p.address.city"));
         }
+        @Test void throwingGetter_reportsTheGettersOwnException() {
+            ctx.setVariable("account", new Account());
+            EvaluationException ex = assertThrows(EvaluationException.class, () -> eval("#account.balance"));
+            assertInstanceOf(IllegalStateException.class, ex.getCause());
+            assertTrue(ex.getMessage().contains("balance-boom"), ex.getMessage());
+        }
+        @Test void throwingMethod_reportsTheMethodsOwnException() {
+            ctx.setVariable("account", new Account());
+            EvaluationException ex = assertThrows(EvaluationException.class, () -> eval("#account.withdraw(5)"));
+            assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+            assertTrue(ex.getMessage().contains("withdraw-boom"), ex.getMessage());
+        }
+    }
+
+    public static class Account {
+        public long getBalance() { throw new IllegalStateException("balance-boom"); }
+        public long withdraw(Integer amount) { throw new IllegalArgumentException("withdraw-boom"); }
     }
 
     // ── parentheses ───────────────────────────────────────────────────────────

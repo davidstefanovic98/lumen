@@ -5,16 +5,30 @@ import io.lumen.core.interceptor.MethodInvocation;
 
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.concurrent.Callable;
 
+/**
+ * The one {@link MethodInvocation} chain implementation shared by every Lumen proxy type:
+ * runs {@code interceptors} in order, then the {@link TargetCall} at the end of the chain.
+ */
 public class ReflectiveMethodInvocation implements MethodInvocation {
+
+    /**
+     * The call at the end of the interceptor chain. Declared to throw {@link Throwable} so a
+     * target invoked reflectively (via {@code ReflectionUtil.invokeUnwrapped}) can surface
+     * whatever the real method threw, checked or not, without being re-wrapped.
+     */
+    @FunctionalInterface
+    public interface TargetCall {
+        Object call() throws Throwable;
+    }
+
     private final Method method;
     private final Object[] args;
-    private final Callable<?> targetCall;
+    private final TargetCall targetCall;
     private final List<MethodInterceptor> interceptors;
     private int currentIndex = -1;
 
-    public ReflectiveMethodInvocation(Method method, Object[] args, Callable<?> targetCall, List<MethodInterceptor> interceptors) {
+    public ReflectiveMethodInvocation(Method method, Object[] args, TargetCall targetCall, List<MethodInterceptor> interceptors) {
         this.method = method;
         this.args = args;
         this.targetCall = targetCall;
