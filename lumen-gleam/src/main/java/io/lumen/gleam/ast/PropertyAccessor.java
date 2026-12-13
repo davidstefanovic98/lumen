@@ -1,10 +1,14 @@
 package io.lumen.gleam.ast;
 
+import io.lumen.core.convert.TypeCoercion;
+import io.lumen.core.util.ReflectionUtil;
 import io.lumen.gleam.EvaluationException;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * Reflective property / method access used by AST nodes.
@@ -27,14 +31,14 @@ final class PropertyAccessor {
         String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
 
         for (String candidate : new String[]{ "get" + cap, "is" + cap, name }) {
+            Method m;
             try {
-                Method m = type.getMethod(candidate);
-                m.setAccessible(true);
-                return m.invoke(target);
+                m = type.getMethod(candidate);
             } catch (NoSuchMethodException ignored) {
-            } catch (Exception e) {
-                throw failure("Error accessing '" + name + "' on " + type.getSimpleName(), e);
+                continue;
             }
+            return call(m, target, new Object[0],
+                    "Error accessing '" + name + "' on " + type.getSimpleName());
         }
 
         // Public field fallback
@@ -51,47 +55,65 @@ final class PropertyAccessor {
                 "Cannot resolve property '" + name + "' on " + type.getSimpleName());
     }
 
+    /**
+     * Invokes the public method {@code name} whose parameters accept {@code args}. A method the
+     * arguments fit as-is wins; otherwise the first overload they can be converted to via
+     * lumen-core's {@link TypeCoercion} (e.g. {@code 'PRO'} → an enum, {@code 5} → {@code Long},
+     * {@code 'yes'} → {@code boolean}) is used, so the choice doesn't depend on the order
+     * {@link Class#getMethods()} happens to return overloads in.
+     */
     static Object invoke(Object target, String name, Object[] args) {
         if (target == null) throw new EvaluationException(
                 "Cannot invoke '" + name + "' on null");
 
+        List<Method> candidates = new ArrayList<>();
         for (Method m : target.getClass().getMethods()) {
-            if (!m.getName().equals(name) || m.getParameterCount() != args.length) continue;
-            try {
-                m.setAccessible(true);
-                return m.invoke(target, coerce(args, m.getParameterTypes()));
-            } catch (Exception e) {
-                throw failure("Error invoking '" + name + "'", e);
-            }
+            if (m.getName().equals(name) && m.getParameterCount() == args.length) candidates.add(m);
+        }
+        String context = "Error invoking '" + name + "'";
+        for (Method m : candidates) {
+            if (acceptsAsIs(m.getParameterTypes(), args)) return call(m, target, args, context);
+        }
+        for (Method m : candidates) {
+            Object[] converted = convert(args, m.getParameterTypes());
+            if (converted != null) return call(m, target, converted, context);
         }
         throw new EvaluationException(
-                "No method '" + name + "' with " + args.length + " arg(s) on "
-                + target.getClass().getSimpleName());
+                "No method '" + name + "' on " + target.getClass().getSimpleName()
+                + " accepts arguments " + Arrays.toString(args));
     }
 
-    /**
-     * Reports the exception the invoked getter/method itself threw, not the
-     * {@link InvocationTargetException} wrapper (whose message is always {@code null}); an
-     * {@link Error} propagates as-is. This is the same unwrapping as lumen-core's
-     * {@code ReflectionUtil.invokeUnwrapped}, duplicated on purpose: lumen-gleam has no
-     * dependencies, not even on lumen-core, and one catch clause doesn't justify adding one.
-     */
-    private static EvaluationException failure(String context, Exception e) {
-        Throwable cause = e instanceof InvocationTargetException ite ? ite.getTargetException() : e;
-        if (cause instanceof Error error) throw error;
-        return new EvaluationException(context + ": " + cause.getMessage(), cause);
+    private static Object call(Method m, Object target, Object[] args, String context) {
+        try {
+            return ReflectionUtil.invokeUnwrapped(m, target, args);
+        } catch (Error e) {
+            throw e;
+        } catch (Throwable t) {
+            // the getter/method's own exception, not an InvocationTargetException wrapper
+            throw new EvaluationException(context + ": " + t.getMessage(), t);
+        }
     }
 
-    /** Lightweight coercion: convert String → Number when needed. */
-    private static Object[] coerce(Object[] args, Class<?>[] paramTypes) {
-        Object[] result = args.clone();
-        for (int i = 0; i < result.length; i++) {
-            if (result[i] instanceof String s) {
-                Class<?> p = paramTypes[i];
-                if (p == int.class  || p == Integer.class) result[i] = Integer.parseInt(s);
-                else if (p == long.class || p == Long.class)  result[i] = Long.parseLong(s);
-                else if (p == boolean.class || p == Boolean.class) result[i] = Boolean.parseBoolean(s);
+    private static boolean acceptsAsIs(Class<?>[] paramTypes, Object[] args) {
+        for (int i = 0; i < args.length; i++) {
+            if (args[i] == null ? paramTypes[i].isPrimitive()
+                    : !ReflectionUtil.wrapperFor(paramTypes[i]).isInstance(args[i])) {
+                return false;
             }
+        }
+        return true;
+    }
+
+    /** {@code args} converted to {@code paramTypes}, or {@code null} if one doesn't fit. */
+    private static Object[] convert(Object[] args, Class<?>[] paramTypes) {
+        Object[] result = new Object[args.length];
+        for (int i = 0; i < args.length; i++) {
+            try {
+                result[i] = TypeCoercion.coerce(args[i], paramTypes[i]);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+            if (result[i] == null && paramTypes[i].isPrimitive()) return null;
         }
         return result;
     }

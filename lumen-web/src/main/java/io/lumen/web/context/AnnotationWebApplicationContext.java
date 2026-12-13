@@ -59,9 +59,9 @@ public class AnnotationWebApplicationContext implements WebApplicationContext {
         }
 
         int resolvedPort = this.port != -1 ? this.port
-                : Integer.parseInt(context.getEnvironment().getProperty("server.port", "8080"));
-        int shutdownTimeout = Integer.parseInt(
-                context.getEnvironment().getProperty("lumen.shutdown.timeout-seconds", "30"));
+                : context.getEnvironment().getProperty("server.port", Integer.class, 8080);
+        int shutdownTimeout = context.getEnvironment()
+                .getProperty("lumen.shutdown.timeout-seconds", Integer.class, 30);
 
         try {
             webServer = new WebServer(resolvedPort);

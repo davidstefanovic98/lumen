@@ -3,15 +3,16 @@ package io.lumen.context;
 import io.lumen.core.component.LightInstance;
 import io.lumen.core.component.processor.LightProcessor;
 import io.lumen.core.context.Environment;
+import io.lumen.core.convert.TypeCoercion;
+import io.lumen.core.convert.TypeCoercionException;
+import io.lumen.core.exception.InvalidPropertyValueException;
 import io.lumen.core.logging.Logger;
 import io.lumen.core.logging.LoggerFactory;
+import io.lumen.core.util.ReflectionUtil;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.Arrays;
-import java.util.List;
-import java.util.stream.Collectors;
 
 public class ConfigurationPropertiesProcessor implements LightProcessor {
 
@@ -26,7 +27,7 @@ public class ConfigurationPropertiesProcessor implements LightProcessor {
 
     @Override
     public Object afterInstantiation(LightInstance light, Object instance) {
-        Class<?> type = realClass(instance.getClass());
+        Class<?> type = ReflectionUtil.getUserClass(instance.getClass());
         String prefix = findPrefix(type);
         if (prefix == null) return instance;
 
@@ -60,46 +61,36 @@ public class ConfigurationPropertiesProcessor implements LightProcessor {
                 String key   = prefix + toKebabCase(field.getName());
                 String value = environment.getProperty(key);
                 if (value != null) {
-                    setField(instance, field, value);
+                    setField(instance, field, key, value);
                 }
             }
             current = current.getSuperclass();
         }
     }
 
-    private void setField(Object instance, Field field, String raw) {
+    private void setField(Object instance, Field field, String key, String raw) {
+        Object value;
+        try {
+            // trimmed for String fields too - a trailing space in application.properties is
+            // never intended (TypeCoercion trims every other target type itself)
+            value = TypeCoercion.coerce(raw.trim(), field.getGenericType());
+        } catch (TypeCoercionException e) {
+            throw new InvalidPropertyValueException(key, raw, e);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Cannot bind property '" + key + "' to field '"
+                    + field.getDeclaringClass().getSimpleName() + "." + field.getName() + "': "
+                    + e.getMessage(), e);
+        }
+        if (value == null) return; // blank, like unset: keep the field's default
         field.setAccessible(true);
         try {
-            field.set(instance, convert(raw.trim(), field.getType()));
-        } catch (Exception e) {
-            throw new RuntimeException(
-                "Failed to bind property key to field '" + field.getName() +
-                "' (" + field.getType().getSimpleName() + "): " + e.getMessage(), e);
+            field.set(instance, value);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Cannot set field '" + field.getName() + "'", e);
         }
-    }
-
-    private Object convert(String value, Class<?> type) {
-        if (type == String.class)                            return value;
-        if (type == int.class     || type == Integer.class) return Integer.parseInt(value);
-        if (type == long.class    || type == Long.class)    return Long.parseLong(value);
-        if (type == boolean.class || type == Boolean.class) return Boolean.parseBoolean(value);
-        if (type == double.class  || type == Double.class)  return Double.parseDouble(value);
-        if (type == float.class   || type == Float.class)   return Float.parseFloat(value);
-        if (type == short.class   || type == Short.class)   return Short.parseShort(value);
-        if (type == List.class)
-            return Arrays.stream(value.split(",")).map(String::trim).collect(Collectors.toList());
-        return value;
     }
 
     private String toKebabCase(String name) {
         return name.replaceAll("([A-Z])", "-$1").toLowerCase();
-    }
-
-    private Class<?> realClass(Class<?> type) {
-        Class<?> current = type;
-        while (current != null && current.getName().contains("$ByteBuddy")) {
-            current = current.getSuperclass();
-        }
-        return current != null ? current : type;
     }
 }

@@ -28,14 +28,14 @@ public class LumenMailModule implements LumenModule {
             return;
         }
 
-        int     port      = Integer.parseInt(env.getProperty("lumen.mail.port",           "587"));
+        int     port      = env.getProperty("lumen.mail.port", Integer.class, 587);
         String  username  = env.getProperty("lumen.mail.username",   "");
         String  password  = env.getProperty("lumen.mail.password",   "");
         String  from      = env.getProperty("lumen.mail.from",        username);
         String  protocol  = env.getProperty("lumen.mail.protocol",   "smtp");
         String  encoding  = env.getProperty("lumen.mail.encoding",   "UTF-8");
-        boolean auth      = Boolean.parseBoolean(env.getProperty("lumen.mail.smtp.auth",     "true"));
-        boolean starttls  = Boolean.parseBoolean(env.getProperty("lumen.mail.smtp.starttls", "true"));
+        boolean auth      = env.getProperty("lumen.mail.smtp.auth", Boolean.class, true);
+        boolean starttls  = env.getProperty("lumen.mail.smtp.starttls", Boolean.class, true);
 
         JavaMailSenderImpl sender = new JavaMailSenderImpl(
                 host, port, username, password, from, auth, starttls, protocol, encoding, new Properties());

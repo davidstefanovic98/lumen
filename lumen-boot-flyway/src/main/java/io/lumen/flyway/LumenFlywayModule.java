@@ -21,7 +21,7 @@ public class LumenFlywayModule implements LumenModule {
         Environment env = container.getLight(Environment.class);
         if (env == null) return;
 
-        boolean enabled = Boolean.parseBoolean(env.getProperty("lumen.flyway.enabled", "true"));
+        boolean enabled = env.getProperty("lumen.flyway.enabled", Boolean.class, true);
         if (!enabled) {
             logger.info("Flyway migration disabled (lumen.flyway.enabled=false)");
             container.registerExternalInstance(DatabaseMigrator.class, new NoOpDatabaseMigrator());

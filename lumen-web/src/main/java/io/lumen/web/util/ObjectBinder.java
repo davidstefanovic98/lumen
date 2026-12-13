@@ -73,7 +73,7 @@ public final class ObjectBinder {
                     if (value == null) {
                         missing.put(name, ctorParams[i].getType().getSimpleName());
                     } else {
-                        args[i] = convert(value, ctorParams[i].getType());
+                        args[i] = convert(value, ctorParams[i].getParameterizedType());
                     }
                 }
 
@@ -104,7 +104,7 @@ public final class ObjectBinder {
             for (Field field : fields) {
                 String value = request.getParameter(field.getName());
                 if (value != null) {
-                    field.set(instance, convert(value, field.getType()));
+                    field.set(instance, convert(value, field.getGenericType()));
                 }
             }
 

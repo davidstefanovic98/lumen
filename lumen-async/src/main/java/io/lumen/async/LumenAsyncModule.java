@@ -69,6 +69,6 @@ public class LumenAsyncModule implements LumenModule {
 
     private int intProp(Environment env, String key, int defaultValue) {
         if (env == null) return defaultValue;
-        return Integer.parseInt(env.getProperty(key, String.valueOf(defaultValue)));
+        return env.getProperty(key, Integer.class, defaultValue);
     }
 }

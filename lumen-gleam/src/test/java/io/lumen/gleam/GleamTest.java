@@ -171,6 +171,36 @@ class GleamTest {
         public long withdraw(Integer amount) { throw new IllegalArgumentException("withdraw-boom"); }
     }
 
+    public enum Tier { FREE, PRO }
+
+    public static class Plans {
+        public String describe(Tier tier) { return "tier:" + tier; }
+        public String limit(Long amount) { return "long:" + amount; }
+        public String flag(boolean on) { return "flag:" + on; }
+        public String pick(Tier tier) { return "tier-overload:" + tier; }
+        public String pick(Integer n) { return "int-overload:" + n; }
+    }
+
+    @Nested class MethodArgumentCoercion {
+        @BeforeEach void plans() { ctx.setVariable("plans", new Plans()); }
+
+        @Test void stringToEnum() {
+            assertEquals("tier:PRO", eval("#plans.describe('pro')"));
+        }
+        @Test void intLiteralToLongWrapper() {
+            // Method.invoke widens int → long for primitives only; Integer → Long used to fail
+            assertEquals("long:5", eval("#plans.limit(5)"));
+        }
+        @Test void strictBooleanString() {
+            assertEquals("flag:true", eval("#plans.flag('yes')"));
+            assertThrows(EvaluationException.class, () -> eval("#plans.flag('ture')"));
+        }
+        @Test void triesTheNextOverloadWhenAnArgumentDoesNotFit() {
+            assertEquals("int-overload:3", eval("#plans.pick(3)"));
+            assertEquals("tier-overload:FREE", eval("#plans.pick('FREE')"));
+        }
+    }
+
     // ── parentheses ───────────────────────────────────────────────────────────
 
     @Test void parentheses_changesPrecedence() {

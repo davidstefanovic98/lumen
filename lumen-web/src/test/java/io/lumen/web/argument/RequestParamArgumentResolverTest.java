@@ -32,6 +32,14 @@ class RequestParamArgumentResolverTest {
     @SuppressWarnings("unused")
     static void withIntegerWrapper(@RequestParam(value = "n", required = false) Integer n) {}
 
+    enum Sort { ASC, DESC }
+
+    @SuppressWarnings("unused")
+    static void withEnum(@RequestParam("sort") Sort sort) {}
+
+    @SuppressWarnings("unused")
+    static void withRequiredInteger(@RequestParam("n") Integer n) {}
+
     private Parameter param(String name, Class<?> type) throws Exception {
         return RequestParamArgumentResolverTest.class.getDeclaredMethod(name, type).getParameters()[0];
     }
@@ -86,5 +94,26 @@ class RequestParamArgumentResolverTest {
         Parameter p = param("withIntegerWrapper", Integer.class);
         Object result = resolver.resolve(p, requestWithParam("n", null), response(), Map.of());
         assertNull(result);
+    }
+
+    @Test
+    void resolve_enumParam_isConvertedNotBound() throws Exception {
+        // isSimpleType() used to reject enums, sending them to ObjectBinder (no usable constructor → 500)
+        Parameter p = param("withEnum", Sort.class);
+        assertEquals(Sort.DESC, resolver.resolve(p, requestWithParam("sort", "desc"), response(), Map.of()));
+    }
+
+    @Test
+    void resolve_requiredParamPresentButEmpty_isMissing() throws Exception {
+        // ?n= converts to null for a non-String type; a required parameter must not silently be null
+        Parameter p = param("withRequiredInteger", Integer.class);
+        assertThrows(MissingRequestParameterException.class,
+                () -> resolver.resolve(p, requestWithParam("n", ""), response(), Map.of()));
+    }
+
+    @Test
+    void resolve_requiredStringParamPresentButEmpty_isTheEmptyString() throws Exception {
+        Parameter p = param("withRequired", String.class);
+        assertEquals("", resolver.resolve(p, requestWithParam("q", ""), response(), Map.of()));
     }
 }

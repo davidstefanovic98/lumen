@@ -59,7 +59,6 @@ public class LumenThymeleafModule implements LumenModule {
         if (env == null) {
             return true;
         }
-        String property = env.getProperty("lumen.thymeleaf.mvc.enabled", "true");
-        return Boolean.parseBoolean(property);
+        return env.getProperty("lumen.thymeleaf.mvc.enabled", Boolean.class, true);
     }
 }
