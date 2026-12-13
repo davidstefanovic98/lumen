@@ -18,7 +18,8 @@ public class NameResolvingQueryParser implements QueryParser {
     private static final String[] DELETE_PREFIXES = {"delete", "remove"};
 
     @Override
-    public QueryDescriptor parse(Method method, Class<?> entityClass) {
+    public QueryDescriptor parse(Method method, EntityMetadata entity) {
+        Class<?> entityClass = entity.javaType();
         String name = method.getName();
 
         int byIndex = name.indexOf("By");
@@ -39,11 +40,10 @@ public class NameResolvingQueryParser implements QueryParser {
             predicate = predicate.substring(0, orderByIdx);
         }
 
-        String entity = entityClass.getSimpleName();
         String selectClause = switch (type) {
-            case COUNT, EXISTS -> "SELECT COUNT(e) FROM " + entity + " e";
-            case DELETE        -> "DELETE FROM " + entity + " e";
-            default            -> "SELECT e FROM " + entity + " e";
+            case COUNT, EXISTS -> entity.countAll();
+            case DELETE        -> entity.deleteAll();
+            default            -> entity.selectAll();
         };
 
         String whereClause = buildWhereClause(predicate, entityClass);
@@ -78,7 +78,7 @@ public class NameResolvingQueryParser implements QueryParser {
     }
 
     private void appendCondition(StringBuilder jpql, Part part, int[] counter) {
-        String prop = "e." + part.getProperty();
+        String prop = EntityMetadata.ALIAS + "." + part.getProperty();
         switch (part.getType()) {
             case BETWEEN ->
                 jpql.append(prop)
@@ -135,7 +135,7 @@ public class NameResolvingQueryParser implements QueryParser {
             }
             if (prop.isEmpty()) continue;
             String field = Character.toLowerCase(prop.charAt(0)) + prop.substring(1);
-            tokens.add("e." + field + " " + dir);
+            tokens.add(EntityMetadata.ALIAS + "." + field + " " + dir);
         }
         return tokens.isEmpty() ? "" : " ORDER BY " + String.join(", ", tokens);
     }

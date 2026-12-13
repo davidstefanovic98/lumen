@@ -5,6 +5,7 @@ import io.lumen.data.pageable.Page;
 import io.lumen.data.pageable.PageImpl;
 import io.lumen.data.pageable.Pageable;
 import io.lumen.data.query.CountQueryDeriver;
+import io.lumen.data.query.EntityMetadata;
 import io.lumen.data.query.QueryDescriptor;
 import io.lumen.data.query.QueryParser;
 import jakarta.persistence.EntityManagerFactory;
@@ -17,8 +18,8 @@ import java.util.Optional;
 public class DynamicQueryExecutor extends AbstractRepositoryExecutor {
     private final QueryParser queryParser;
 
-    public DynamicQueryExecutor(EntityManagerFactory emf, Class<?> entityClass, QueryParser queryParser) {
-        super(emf, entityClass);
+    public DynamicQueryExecutor(EntityManagerFactory emf, EntityMetadata entity, QueryParser queryParser) {
+        super(emf, entity);
         this.queryParser = queryParser;
     }
 
@@ -29,7 +30,7 @@ public class DynamicQueryExecutor extends AbstractRepositoryExecutor {
 
     @Override
     public Object invoke(Method method, Object[] args) {
-        QueryDescriptor descriptor = queryParser.parse(method, entityClass);
+        QueryDescriptor descriptor = queryParser.parse(method, entity);
 
         if (descriptor.modifying()) {
             return inTransaction(() -> {

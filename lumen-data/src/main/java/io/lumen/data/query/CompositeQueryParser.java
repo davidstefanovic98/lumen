@@ -14,9 +14,9 @@ public class CompositeQueryParser implements QueryParser {
     }
 
     @Override
-    public QueryDescriptor parse(Method method, Class<?> entityClass) {
+    public QueryDescriptor parse(Method method, EntityMetadata entity) {
         for (QueryParser parser : parsers) {
-            QueryDescriptor jpql = parser.parse(method, entityClass);
+            QueryDescriptor jpql = parser.parse(method, entity);
             if (jpql != null) {
                 return jpql;
             }
