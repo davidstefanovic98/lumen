@@ -1,6 +1,7 @@
 package io.lumen.data.repository.proxy;
 
 import io.lumen.data.query.EntityMetadata;
+import io.lumen.data.transaction.LumenTransactionManager;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.Method;
@@ -9,8 +10,8 @@ import java.util.List;
 
 public class JpaRepositoryExecutor extends AbstractRepositoryExecutor {
 
-    public JpaRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
-        super(emf, entity);
+    public JpaRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity, LumenTransactionManager tm) {
+        super(emf, entity, tm);
     }
 
     @Override
@@ -34,7 +35,7 @@ public class JpaRepositoryExecutor extends AbstractRepositoryExecutor {
                     inTransaction(() -> { deleteAllInBatch((Iterable<?>) args[0]); return null; });
                 yield null;
             }
-            case "getReferenceById" -> inTransaction(() -> em().getReference(entityClass, args[0]));
+            case "getReferenceById" -> inReadOnlyTransaction(() -> em().getReference(entityClass, args[0]));
             default -> throw new UnsupportedOperationException(method.getName());
         };
     }

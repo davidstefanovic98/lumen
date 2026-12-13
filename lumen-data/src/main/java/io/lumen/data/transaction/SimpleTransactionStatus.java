@@ -7,6 +7,8 @@ public class SimpleTransactionStatus implements TransactionStatus {
     private final boolean newTransaction;
     private final boolean transactionStarted;
     private boolean rollbackOnly;
+    private boolean completed;
+    private EntityManager ownedEm;
     private EntityManager suspendedEm;
     private Integer previousIsolationLevel;
 
@@ -42,6 +44,32 @@ public class SimpleTransactionStatus implements TransactionStatus {
      */
     public boolean isTransactionStarted() {
         return transactionStarted;
+    }
+
+    /**
+     * The EntityManager this status created and must close on completion; {@code null} when it
+     * joined (or didn't need) one. Kept here rather than re-read from {@link EntityManagerHolder}
+     * at completion, so completing never acts on whatever happens to be bound by then.
+     */
+    public EntityManager getOwnedEm() {
+        return ownedEm;
+    }
+
+    public void setOwnedEm(EntityManager em) {
+        this.ownedEm = em;
+    }
+
+    public boolean isCompleted() {
+        return completed;
+    }
+
+    /** Marks this status completed; fails if it already was (a status completes exactly once). */
+    public void markCompleted() {
+        if (completed) {
+            throw new IllegalTransactionStateException(
+                    "Transaction is already completed - do not call commit or rollback more than once per transaction");
+        }
+        completed = true;
     }
 
     public EntityManager getSuspendedEm() {

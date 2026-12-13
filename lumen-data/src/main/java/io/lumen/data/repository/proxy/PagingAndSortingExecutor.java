@@ -5,6 +5,7 @@ import io.lumen.data.pageable.PageImpl;
 import io.lumen.data.pageable.Pageable;
 import io.lumen.data.pageable.Sort;
 import io.lumen.data.query.EntityMetadata;
+import io.lumen.data.transaction.LumenTransactionManager;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.Method;
@@ -12,8 +13,8 @@ import java.util.List;
 
 public class PagingAndSortingExecutor extends AbstractRepositoryExecutor {
 
-    public PagingAndSortingExecutor(EntityManagerFactory emf, EntityMetadata entity) {
-        super(emf, entity);
+    public PagingAndSortingExecutor(EntityManagerFactory emf, EntityMetadata entity, LumenTransactionManager tm) {
+        super(emf, entity, tm);
     }
 
     @Override
@@ -32,17 +33,17 @@ public class PagingAndSortingExecutor extends AbstractRepositoryExecutor {
     }
 
     private List<?> findAll() {
-        return inTransaction(() -> em().createQuery(entity.selectAll(), entityClass)
+        return inReadOnlyTransaction(() -> em().createQuery(entity.selectAll(), entityClass)
                 .getResultList());
     }
 
     private List<?> findAllSorted(Sort sort) {
-        return inTransaction(() -> em().createQuery(entity.selectAll() + orderByClause(sort), entityClass)
+        return inReadOnlyTransaction(() -> em().createQuery(entity.selectAll() + orderByClause(sort), entityClass)
                 .getResultList());
     }
 
     private Page<?> findAllPaged(Pageable pageable) {
-        return inTransaction(() -> {
+        return inReadOnlyTransaction(() -> {
             long total = em().createQuery(entity.countAll(), Long.class)
                     .getSingleResult();
             List<?> content = em().createQuery(entity.selectAll() + orderByClause(pageable.getSort()), entityClass)

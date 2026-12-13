@@ -4,6 +4,9 @@ import io.lumen.data.pageable.Pageable;
 import io.lumen.data.pageable.Sort;
 import io.lumen.data.query.EntityMetadata;
 import io.lumen.data.transaction.EntityManagerHolder;
+import io.lumen.data.transaction.LumenTransactionManager;
+import io.lumen.data.transaction.TransactionDefinition;
+import io.lumen.data.transaction.TransactionTemplate;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -19,44 +22,49 @@ abstract class AbstractRepositoryExecutor implements RepositoryFragment {
     protected final EntityManagerFactory emf;
     protected final EntityMetadata entity;
     protected final Class<?> entityClass;
+    private final TransactionTemplate transactions;
 
-    protected AbstractRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
+    /**
+     * @param transactionManager the container's manager: repository calls take part in the same
+     *                           transactions (propagation, isolation, rollback rules) as
+     *                           {@code @Transactional} methods instead of a private begin/commit
+     */
+    protected AbstractRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity,
+                                         LumenTransactionManager transactionManager) {
         this.emf = emf;
         this.entity = entity;
         this.entityClass = entity.javaType();
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     protected EntityManager em() {
         EntityManager em = EntityManagerHolder.get();
         if (em == null)
-            throw new IllegalStateException("No EntityManager bound to thread — must be called within inTransaction()");
+            throw new IllegalStateException("No EntityManager bound to thread — must be called within inTransaction()/inReadOnlyTransaction()");
         return em;
     }
 
+    /**
+     * Runs a write in a read-write {@code REQUIRED} transaction: joins the caller's transaction,
+     * or begins (and completes) its own.
+     */
     protected <T> T inTransaction(Callable<T> action) {
-        if (EntityManagerHolder.hasActive()) {
-            // Join the transaction already started (e.g. by @Transactional service method)
-            try {
-                return action.call();
-            } catch (Exception e) {
-                throw (e instanceof RuntimeException re) ? re : new RuntimeException(e);
-            }
-        }
+        return execute(TransactionDefinition.REQUIRED, action);
+    }
 
-        // Own the transaction — create a fresh EntityManager for this unit of work
-        EntityManager em = emf.createEntityManager();
-        EntityManagerHolder.set(em);
-        em.getTransaction().begin();
+    /** Runs a read in a read-only {@code REQUIRED} transaction (Spring Data's default for reads). */
+    protected <T> T inReadOnlyTransaction(Callable<T> action) {
+        return execute(TransactionDefinition.READ_ONLY, action);
+    }
+
+    private <T> T execute(TransactionDefinition definition, Callable<T> action) {
         try {
-            T result = action.call();
-            em.getTransaction().commit();
-            return result;
-        } catch (Exception e) {
-            if (em.getTransaction().isActive()) em.getTransaction().rollback();
-            throw (e instanceof RuntimeException re) ? re : new RuntimeException(e);
-        } finally {
-            EntityManagerHolder.clear();
-            em.close();
+            return transactions.execute(definition, action::call);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            // JPA operations only throw unchecked exceptions; nothing here declares a checked one
+            throw new IllegalStateException("Repository operation failed", t);
         }
     }
 

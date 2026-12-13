@@ -9,7 +9,8 @@ import java.lang.reflect.Method;
 
 /**
  * Runs the rest of the interceptor chain ({@link MethodInvocation#proceed()}) inside a
- * transaction when the method or its class is {@code @Transactional}. Like every other Lumen
+ * transaction when the method or its class is {@code @Transactional}, via the shared
+ * {@link TransactionTemplate} (the same begin/commit/rollback sequence repositories use). Like every other Lumen
  * interceptor it never invokes the target itself: the end of the chain does, and already
  * delivers the target's own exception unwrapped.
  */
@@ -17,7 +18,7 @@ public class TransactionalInterceptor implements MethodInterceptor {
 
     private final LightContainer container;
     private final Class<?> targetType;
-    private LumenTransactionManager txManager;
+    private TransactionTemplate template;
 
     public TransactionalInterceptor(LightContainer container, Class<?> targetType) {
         this.container = container;
@@ -30,27 +31,7 @@ public class TransactionalInterceptor implements MethodInterceptor {
         if (tx == null) {
             return invocation.proceed();
         }
-
-        LumenTransactionManager tm = transactionManager();
-        TransactionStatus status = tm.getTransaction(tx);
-
-        Object result;
-        try {
-            result = invocation.proceed();
-        } catch (Throwable t) {
-            if (shouldRollback(t, tx)) tm.rollback(status);
-            else tm.commit(status);
-            throw t;
-        }
-
-        try {
-            if (status.isRollbackOnly()) tm.rollback(status);
-            else tm.commit(status);
-        } catch (Throwable t) {
-            tm.rollback(status);
-            throw t;
-        }
-        return result;
+        return template().execute(TransactionDefinition.from(tx), invocation::proceed);
     }
 
     private Transactional resolveTransactional(Method interfaceMethod) {
@@ -64,19 +45,10 @@ public class TransactionalInterceptor implements MethodInterceptor {
         return targetType.getAnnotation(Transactional.class);
     }
 
-    private boolean shouldRollback(Throwable t, Transactional tx) {
-        for (Class<? extends Throwable> no : tx.noRollbackFor()) {
-            if (no.isInstance(t)) return false;
-        }
-        for (Class<? extends Throwable> yes : tx.rollbackFor()) {
-            if (yes.isInstance(t)) return true;
-        }
-        return t instanceof RuntimeException || t instanceof Error;
-    }
-
-    private LumenTransactionManager transactionManager() {
-        if (txManager == null)
-            txManager = container.internals().getLightByType(LumenTransactionManager.class);
-        return txManager;
+    /** Resolved on first use: the manager is registered after this interceptor is built. */
+    private TransactionTemplate template() {
+        if (template == null)
+            template = new TransactionTemplate(container.internals().getLightByType(LumenTransactionManager.class));
+        return template;
     }
 }

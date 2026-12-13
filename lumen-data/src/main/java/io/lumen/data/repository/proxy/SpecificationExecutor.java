@@ -6,6 +6,7 @@ import io.lumen.data.pageable.Pageable;
 import io.lumen.data.pageable.Sort;
 import io.lumen.data.specification.Specification;
 import io.lumen.data.query.EntityMetadata;
+import io.lumen.data.transaction.LumenTransactionManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.NoResultException;
 import jakarta.persistence.criteria.*;
@@ -16,8 +17,8 @@ import java.util.Optional;
 
 public class SpecificationExecutor extends AbstractRepositoryExecutor {
 
-    public SpecificationExecutor(EntityManagerFactory emf, EntityMetadata entity) {
-        super(emf, entity);
+    public SpecificationExecutor(EntityManagerFactory emf, EntityMetadata entity, LumenTransactionManager tm) {
+        super(emf, entity, tm);
     }
 
     @Override
@@ -48,7 +49,7 @@ public class SpecificationExecutor extends AbstractRepositoryExecutor {
     }
 
     private Optional<?> findOne(Specification<Object> spec) {
-        return inTransaction(() -> {
+        return inReadOnlyTransaction(() -> {
             CriteriaBuilder cb = em().getCriteriaBuilder();
             CriteriaQuery<Object> query = cb.createQuery(entityType());
             Root<Object> root = query.from(entityType());
@@ -63,7 +64,7 @@ public class SpecificationExecutor extends AbstractRepositoryExecutor {
     }
 
     private List<?> findAll(Specification<Object> spec, Sort sort) {
-        return inTransaction(() -> {
+        return inReadOnlyTransaction(() -> {
             CriteriaBuilder cb = em().getCriteriaBuilder();
             CriteriaQuery<Object> query = cb.createQuery(entityType());
             Root<Object> root = query.from(entityType());
@@ -75,7 +76,7 @@ public class SpecificationExecutor extends AbstractRepositoryExecutor {
     }
 
     private Page<?> findAllPaged(Specification<Object> spec, Pageable pageable) {
-        return inTransaction(() -> {
+        return inReadOnlyTransaction(() -> {
             long total = count(spec);
             CriteriaBuilder cb = em().getCriteriaBuilder();
             CriteriaQuery<Object> query = cb.createQuery(entityType());
@@ -92,7 +93,7 @@ public class SpecificationExecutor extends AbstractRepositoryExecutor {
     }
 
     private long count(Specification<Object> spec) {
-        return inTransaction(() -> {
+        return inReadOnlyTransaction(() -> {
             CriteriaBuilder cb = em().getCriteriaBuilder();
             CriteriaQuery<Long> query = cb.createQuery(Long.class);
             Root<Object> root = query.from(entityType());

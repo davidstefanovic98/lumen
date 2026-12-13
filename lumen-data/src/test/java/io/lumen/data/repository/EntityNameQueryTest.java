@@ -6,6 +6,7 @@ import io.lumen.data.pageable.PageRequest;
 import io.lumen.data.pageable.Sort;
 import io.lumen.data.query.CompositeQueryParser;
 import io.lumen.data.repository.proxy.JpaRepositoryInterceptor;
+import io.lumen.data.transaction.JpaTransactionManager;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
@@ -41,7 +42,7 @@ class EntityNameQueryTest {
         em   = emf.createEntityManager();
         repo = ProxyFactory.createInterfaceProxy(
                 RenamedEntityRepository.class,
-                List.of(new JpaRepositoryInterceptor(emf, RenamedEntity.class, new CompositeQueryParser())));
+                List.of(new JpaRepositoryInterceptor(emf, RenamedEntity.class, new CompositeQueryParser(), new JpaTransactionManager(emf))));
 
         em.getTransaction().begin();
         em.persist(new RenamedEntity("Alice", 30));

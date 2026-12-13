@@ -6,6 +6,7 @@ import io.lumen.core.proxy.ProxyProvider;
 import io.lumen.data.query.CompositeQueryParser;
 import io.lumen.data.repository.Repository;
 import io.lumen.data.repository.proxy.JpaRepositoryInterceptor;
+import io.lumen.data.transaction.LumenTransactionManager;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.ParameterizedType;
@@ -25,7 +26,9 @@ public class RepositoryFactory {
     public <T> T create(Class<T> repoInterface) {
         EntityManagerFactory emf = container.internals().getLightByType(EntityManagerFactory.class);
         Class<?> entityClass = resolveEntityClass(repoInterface);
-        var interceptor = new JpaRepositoryInterceptor(emf, entityClass, new CompositeQueryParser());
+        LumenTransactionManager transactionManager =
+                container.internals().getLightByType(LumenTransactionManager.class);
+        var interceptor = new JpaRepositoryInterceptor(emf, entityClass, new CompositeQueryParser(), transactionManager);
         return ProxyFactory.createInterfaceProxy(repoInterface, List.of(interceptor));
     }
 

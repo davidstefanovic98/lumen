@@ -59,7 +59,7 @@ class IsolationRestoreTest {
 
         Transactional ann = IsolationRestoreTest.class.getDeclaredMethod("serializableNoop")
                 .getAnnotation(Transactional.class);
-        TransactionStatus status = tm.getTransaction(ann);
+        TransactionStatus status = tm.getTransaction(TransactionDefinition.from(ann));
         tm.commit(status);
 
         // Next transaction reuses the same physical connection (pool_size=1) — it must see the

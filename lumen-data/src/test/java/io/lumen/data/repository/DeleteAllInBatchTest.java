@@ -3,6 +3,7 @@ package io.lumen.data.repository;
 import io.lumen.core.proxy.ProxyFactory;
 import io.lumen.data.query.CompositeQueryParser;
 import io.lumen.data.repository.proxy.JpaRepositoryInterceptor;
+import io.lumen.data.transaction.JpaTransactionManager;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
@@ -35,7 +36,7 @@ class DeleteAllInBatchTest {
         em   = emf.createEntityManager();
         repo = ProxyFactory.createInterfaceProxy(
                 TestUserRepository.class,
-                List.of(new JpaRepositoryInterceptor(emf, TestUser.class, new CompositeQueryParser())));
+                List.of(new JpaRepositoryInterceptor(emf, TestUser.class, new CompositeQueryParser(), new JpaTransactionManager(emf))));
 
         em.getTransaction().begin();
         em.persist(new TestUser("Alice",   30));
