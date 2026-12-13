@@ -215,6 +215,54 @@ class ByteBuddyProxyProviderTest {
         assertEquals(List.of("before-1", "before-2", "target", "after-2", "after-1"), trace);
     }
 
+    interface PoliteGreeter extends Greeter {
+        default String greetPolitely(String name) { return "Dear " + greet(name); }
+    }
+
+    @Test
+    void interfaceProxy_defaultMethod_runsItsBodyAtTheEndOfTheChain() {
+        List<String> seen = new ArrayList<>();
+        MethodInterceptor recordAndAnswer = inv -> {
+            seen.add(inv.getMethod().getName());
+            return inv.getMethod().isDefault() ? inv.proceed() : "Hi " + inv.getArguments()[0];
+        };
+
+        PoliteGreeter proxy = provider.createInterfaceProxy(PoliteGreeter.class, List.of(recordAndAnswer));
+
+        assertEquals("Dear Hi Ann", proxy.greetPolitely("Ann"));
+        // the default body calls greet() on the proxy itself, so that goes through the chain too
+        assertEquals(List.of("greetPolitely", "greet"), seen);
+    }
+
+    interface VeryPoliteGreeter extends PoliteGreeter {}
+
+    @Test
+    void interfaceProxy_defaultMethodInheritedFromASuperInterface_runsItsBody() {
+        MethodInterceptor answer = inv -> inv.getMethod().isDefault() ? inv.proceed() : "Hi " + inv.getArguments()[0];
+
+        VeryPoliteGreeter proxy = provider.createInterfaceProxy(VeryPoliteGreeter.class, List.of(answer));
+
+        assertEquals("Dear Hi Ann", proxy.greetPolitely("Ann"));
+    }
+
+    @Test
+    void interfaceProxy_abstractMethodWithNoInterceptorAnswer_isUnsupported() {
+        Greeter proxy = provider.createInterfaceProxy(Greeter.class, List.of(MethodInvocation::proceed));
+        assertThrows(UnsupportedOperationException.class, () -> proxy.greet("x"));
+    }
+
+    @Test
+    void interfaceProxy_objectMethods_areNotRoutedToInterceptors() {
+        MethodInterceptor failing = inv -> { throw new AssertionError("intercepted " + inv.getMethod().getName()); };
+        Greeter proxy = provider.createInterfaceProxy(Greeter.class, List.of(failing));
+        Greeter other = provider.createInterfaceProxy(Greeter.class, List.of(failing));
+
+        assertEquals(proxy, proxy);
+        assertNotEquals(proxy, other);
+        assertEquals(System.identityHashCode(proxy), proxy.hashCode());
+        assertTrue(proxy.toString().contains("Greeter"));
+    }
+
     // -----------------------------------------------------------------------
     // createLazyProxy — deferred initialisation
     // -----------------------------------------------------------------------

@@ -42,7 +42,7 @@ class EntityNameQueryTest {
         em   = emf.createEntityManager();
         repo = ProxyFactory.createInterfaceProxy(
                 RenamedEntityRepository.class,
-                List.of(new JpaRepositoryInterceptor(emf, RenamedEntity.class, new CompositeQueryParser(), new JpaTransactionManager(emf))));
+                List.of(new JpaRepositoryInterceptor(RenamedEntityRepository.class, emf, new CompositeQueryParser(), new JpaTransactionManager(emf))));
 
         em.getTransaction().begin();
         em.persist(new RenamedEntity("Alice", 30));

@@ -36,7 +36,7 @@ class DerivedQueryTest {
         em   = emf.createEntityManager();
         repo = ProxyFactory.createInterfaceProxy(
                 TestUserRepository.class,
-                List.of(new JpaRepositoryInterceptor(emf, TestUser.class, new CompositeQueryParser(), new JpaTransactionManager(emf))));
+                List.of(new JpaRepositoryInterceptor(TestUserRepository.class, emf, new CompositeQueryParser(), new JpaTransactionManager(emf))));
 
         em.getTransaction().begin();
         em.persist(new TestUser("Alice",   30));

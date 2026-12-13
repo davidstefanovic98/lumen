@@ -1,69 +1,67 @@
 package io.lumen.data.repository.proxy;
 
-import io.lumen.data.specification.Specification;
 import io.lumen.data.query.EntityMetadata;
-import io.lumen.data.transaction.LumenTransactionManager;
+import io.lumen.data.repository.CrudRepository;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
-public class CrudRepositoryExecutor extends AbstractRepositoryExecutor {
+import static io.lumen.data.repository.proxy.RepositoryOperation.read;
+import static io.lumen.data.repository.proxy.RepositoryOperation.write;
+import static java.util.Map.entry;
 
-    public CrudRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity, LumenTransactionManager tm) {
-        super(emf, entity, tm);
+public class CrudRepositoryExecutor extends AbstractRepositoryExecutor implements RepositoryFragment {
+
+    public CrudRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
+        super(emf, entity);
     }
 
     @Override
-    public boolean canHandle(Method method, Object[] args) {
-        return switch (method.getName()) {
-            case "save", "saveAll", "findById", "existsById", "findAllById", "deleteById", "deleteAll" -> true;
-            case "count"  -> args == null || args.length == 0;
-            case "delete" -> args != null && args.length > 0 && !(args[0] instanceof Specification<?>);
-            default -> false;
-        };
+    public Class<?> implementedInterface() {
+        return CrudRepository.class;
     }
 
     @Override
-    public Object invoke(Method method, Object[] args) {
-        return switch (method.getName()) {
-            case "save"        -> inTransaction(() -> em().merge(args[0]));
-            case "saveAll"     -> inTransaction(() -> saveAll((Iterable<?>) args[0]));
-            case "findById"    -> inReadOnlyTransaction(() -> Optional.ofNullable(em().find(entityClass, args[0])));
-            case "existsById"  -> inReadOnlyTransaction(() -> em().find(entityClass, args[0]) != null);
-            case "findAllById" -> inReadOnlyTransaction(() -> findAllById((Iterable<?>) args[0]));
-            case "count"       -> inReadOnlyTransaction(() -> count());
-            case "deleteById"  -> { inTransaction(() -> { deleteById(args[0]); return null; }); yield null; }
-            case "delete"      -> { inTransaction(() -> { deleteEntity(args[0]); return null; }); yield null; }
-            case "deleteAll"   -> {
-                if (args == null || args.length == 0)
-                    inTransaction(() -> { em().createQuery(entity.deleteAll()).executeUpdate(); return null; });
-                else
-                    inTransaction(() -> { for (Object e : (Iterable<?>) args[0]) deleteEntity(e); return null; });
-                yield null;
-            }
-            default -> throw new UnsupportedOperationException(method.getName());
-        };
+    public Map<Method, RepositoryOperation> operations() {
+        Class<?> crud = CrudRepository.class;
+        return Map.ofEntries(
+                entry(method(crud, "save", Object.class),          write(args -> em().merge(args[0]))),
+                entry(method(crud, "saveAll", Iterable.class),     write(args -> saveAll((Iterable<?>) args[0]))),
+                entry(method(crud, "findById", Object.class),      read(args -> Optional.ofNullable(em().find(entityClass, args[0])))),
+                entry(method(crud, "existsById", Object.class),    read(args -> em().find(entityClass, args[0]) != null)),
+                entry(method(crud, "findAll"),                     read(args -> em().createQuery(entity.selectAll(), entityClass).getResultList())),
+                entry(method(crud, "findAllById", Iterable.class), read(args -> findAllById((Iterable<?>) args[0]))),
+                entry(method(crud, "count"),                       read(args -> em().createQuery(entity.countAll(), Long.class).getSingleResult())),
+                entry(method(crud, "deleteById", Object.class),    write(args -> { deleteById(args[0]); return null; })),
+                entry(method(crud, "delete", Object.class),        write(args -> { deleteEntity(args[0]); return null; })),
+                entry(method(crud, "deleteAll", Iterable.class),   write(args -> { deleteAll((Iterable<?>) args[0]); return null; })),
+                entry(method(crud, "deleteAll"),                   write(args -> { em().createQuery(entity.deleteAll()).executeUpdate(); return null; }))
+        );
     }
 
     private List<?> findAllById(Iterable<?> ids) {
         List<Object> result = new ArrayList<>();
         for (Object id : ids) {
-            Object entity = em().find(entityClass, id);
-            if (entity != null) result.add(entity);
+            Object found = em().find(entityClass, id);
+            if (found != null) result.add(found);
         }
         return result;
     }
 
-    private long count() {
-        return em().createQuery(entity.countAll(), Long.class)
-                .getSingleResult();
+    private void deleteById(Object id) {
+        Object found = em().find(entityClass, id);
+        if (found != null) em().remove(found);
     }
 
-    private void deleteById(Object id) {
-        Object entity = em().find(entityClass, id);
-        if (entity != null) em().remove(entity);
+    /**
+     * Loads and removes each entity individually, preserving cascades and lifecycle callbacks;
+     * see {@code JpaRepository.deleteAllInBatch(Iterable)} for the single bulk DELETE.
+     */
+    private void deleteAll(Iterable<?> entities) {
+        for (Object e : entities) deleteEntity(e);
     }
 }
