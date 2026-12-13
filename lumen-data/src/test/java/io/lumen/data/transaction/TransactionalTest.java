@@ -161,8 +161,7 @@ class TransactionalTest {
         FakeTransactionManager(FakeEntityManager em) { this.em = em; }
 
         @Override
-        public TransactionStatus getTransaction(io.lumen.data.annotation.Transactional annotation) {
-            boolean readOnly = annotation.readOnly();
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
             boolean isNew = !em.getTransaction().isActive();
             if (isNew) em.getTransaction().begin();
             EntityManagerHolder.set(em);
@@ -463,8 +462,9 @@ class TransactionalTest {
     @Transactional(propagation = Propagation.MANDATORY)   static void _mandatory()   {}
     @Transactional(propagation = Propagation.NEVER)       static void _never()       {}
 
-    private static io.lumen.data.annotation.Transactional txOf(String name) throws Exception {
-        return TransactionalTest.class.getDeclaredMethod(name).getAnnotation(Transactional.class);
+    private static TransactionDefinition txOf(String name) throws Exception {
+        return TransactionDefinition.from(
+                TransactionalTest.class.getDeclaredMethod(name).getAnnotation(Transactional.class));
     }
 
     static class ConcreteService {

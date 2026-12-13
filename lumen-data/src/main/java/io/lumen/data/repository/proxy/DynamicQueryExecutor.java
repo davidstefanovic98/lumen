@@ -8,6 +8,7 @@ import io.lumen.data.query.CountQueryDeriver;
 import io.lumen.data.query.EntityMetadata;
 import io.lumen.data.query.QueryDescriptor;
 import io.lumen.data.query.QueryParser;
+import io.lumen.data.transaction.LumenTransactionManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.NoResultException;
 
@@ -18,8 +19,9 @@ import java.util.Optional;
 public class DynamicQueryExecutor extends AbstractRepositoryExecutor {
     private final QueryParser queryParser;
 
-    public DynamicQueryExecutor(EntityManagerFactory emf, EntityMetadata entity, QueryParser queryParser) {
-        super(emf, entity);
+    public DynamicQueryExecutor(EntityManagerFactory emf, EntityMetadata entity, QueryParser queryParser,
+                                LumenTransactionManager tm) {
+        super(emf, entity, tm);
         this.queryParser = queryParser;
     }
 
@@ -47,7 +49,7 @@ public class DynamicQueryExecutor extends AbstractRepositoryExecutor {
         }
 
         if (descriptor.queryType() == QueryDescriptor.QueryType.COUNT) {
-            return inTransaction(() -> {
+            return inReadOnlyTransaction(() -> {
                 var q = em().createQuery(descriptor.query(), Long.class);
                 bindParams(q, method, args, descriptor.namedParams());
                 return q.getSingleResult();
@@ -55,7 +57,7 @@ public class DynamicQueryExecutor extends AbstractRepositoryExecutor {
         }
 
         if (descriptor.queryType() == QueryDescriptor.QueryType.EXISTS) {
-            return inTransaction(() -> {
+            return inReadOnlyTransaction(() -> {
                 var q = em().createQuery(descriptor.query(), Long.class);
                 bindParams(q, method, args, descriptor.namedParams());
                 return q.getSingleResult() > 0;
@@ -79,7 +81,7 @@ public class DynamicQueryExecutor extends AbstractRepositoryExecutor {
             return executePaged(descriptor, method, args);
         }
 
-        return inTransaction(() -> {
+        return inReadOnlyTransaction(() -> {
             var query = descriptor.isNative()
                     ? em().createNativeQuery(descriptor.query(), entityClass)
                     : em().createQuery(descriptor.query(), entityClass);
@@ -99,7 +101,7 @@ public class DynamicQueryExecutor extends AbstractRepositoryExecutor {
     }
 
     private Page<?> executePaged(QueryDescriptor descriptor, Method method, Object[] args) {
-        return inTransaction(() -> {
+        return inReadOnlyTransaction(() -> {
             Pageable pageable = findPageable(args);
 
             String countJpql = descriptor.countQuery() != null

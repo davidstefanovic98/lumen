@@ -2,7 +2,6 @@ package io.lumen.data.transaction;
 
 import io.lumen.core.logging.Logger;
 import io.lumen.core.logging.LoggerFactory;
-import io.lumen.data.annotation.Transactional;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.FlushModeType;
@@ -18,42 +17,37 @@ public class JpaTransactionManager implements LumenTransactionManager {
     }
 
     @Override
-    public TransactionStatus getTransaction(Transactional annotation) {
-        Propagation propagation = annotation.propagation();
-        boolean     readOnly    = annotation.readOnly();
-        Isolation   isolation   = annotation.isolation();
-        boolean     hasActive   = EntityManagerHolder.hasActive();
+    public TransactionStatus getTransaction(TransactionDefinition definition) {
+        // "in a transaction", not "an EntityManager is bound": SUPPORTS binds one without a
+        // transaction, and joining that made REQUIRED writes silently vanish
+        boolean inTransaction = EntityManagerHolder.isTransactionActive();
 
-        return switch (propagation) {
-            case REQUIRED -> {
-                if (hasActive) yield new SimpleTransactionStatus(false, true);
-                yield beginNew(readOnly, isolation, null);
-            }
-            case REQUIRES_NEW -> {
-                EntityManager suspended = hasActive ? EntityManagerHolder.get() : null;
-                if (hasActive) EntityManagerHolder.clear();
-                yield beginNew(readOnly, isolation, suspended);
-            }
+        return switch (definition.propagation()) {
+            case REQUIRED -> inTransaction
+                    ? joined()
+                    : beginNew(definition, suspend());
+            case REQUIRES_NEW -> beginNew(definition, suspend());
             case SUPPORTS -> {
-                if (hasActive) yield new SimpleTransactionStatus(false, true);
+                // participate in whatever scope exists, transactional or not
+                if (EntityManagerHolder.isBound()) yield joined();
                 EntityManager em = emf.createEntityManager();
                 EntityManagerHolder.set(em);
-                yield new SimpleTransactionStatus(true, false);
+                SimpleTransactionStatus s = new SimpleTransactionStatus(true, false);
+                s.setOwnedEm(em);
+                yield s;
             }
             case NOT_SUPPORTED -> {
-                EntityManager suspended = hasActive ? EntityManagerHolder.get() : null;
-                if (hasActive) EntityManagerHolder.clear();
                 SimpleTransactionStatus s = new SimpleTransactionStatus(false, false);
-                s.setSuspendedEm(suspended);
+                s.setSuspendedEm(suspend());
                 yield s;
             }
             case MANDATORY -> {
-                if (!hasActive) throw new IllegalTransactionStateException(
+                if (!inTransaction) throw new IllegalTransactionStateException(
                         "@Transactional(propagation=MANDATORY) requires an active transaction");
-                yield new SimpleTransactionStatus(false, true);
+                yield joined();
             }
             case NEVER -> {
-                if (hasActive) throw new IllegalTransactionStateException(
+                if (inTransaction) throw new IllegalTransactionStateException(
                         "@Transactional(propagation=NEVER) must not be called within a transaction");
                 yield new SimpleTransactionStatus(false, false);
             }
@@ -62,57 +56,90 @@ public class JpaTransactionManager implements LumenTransactionManager {
 
     @Override
     public void commit(TransactionStatus status) {
-        SimpleTransactionStatus sts = (SimpleTransactionStatus) status;
-        if (sts.isNewTransaction()) {
-            EntityManager em = EntityManagerHolder.get();
-            try {
-                if (sts.isTransactionStarted()) {
-                    if (sts.isRollbackOnly()) em.getTransaction().rollback();
-                    else em.getTransaction().commit();
-                }
-            } finally {
-                restoreIsolation(em, sts.getPreviousIsolationLevel());
-                EntityManagerHolder.clear();
-                em.close();
-            }
-        }
-        resume(sts);
+        complete(status, true);
     }
 
     @Override
     public void rollback(TransactionStatus status) {
-        SimpleTransactionStatus sts = (SimpleTransactionStatus) status;
-        if (sts.isNewTransaction()) {
-            EntityManager em = EntityManagerHolder.get();
-            try {
-                if (sts.isTransactionStarted() && em.getTransaction().isActive()) {
-                    em.getTransaction().rollback();
-                }
-            } finally {
-                restoreIsolation(em, sts.getPreviousIsolationLevel());
-                EntityManagerHolder.clear();
-                em.close();
-            }
-        }
-        resume(sts);
+        complete(status, false);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private SimpleTransactionStatus beginNew(boolean readOnly, Isolation isolation,
-                                             EntityManager suspended) {
+    /**
+     * Commits (unless rollback-only or {@code commit} is false) or rolls back the transaction
+     * this status owns, then releases its EntityManager and resumes whatever it suspended -
+     * the last two always, in {@code finally}, so a failed commit can't leave the outer
+     * EntityManager unbound or its own one open. A joined status owns nothing to complete.
+     */
+    private void complete(TransactionStatus status, boolean commit) {
+        SimpleTransactionStatus sts = (SimpleTransactionStatus) status;
+        sts.markCompleted();
+        try {
+            EntityManager em = sts.getOwnedEm();
+            if (em == null) return;
+            try {
+                if (sts.isTransactionStarted()) {
+                    if (commit && !sts.isRollbackOnly()) em.getTransaction().commit();
+                    else if (em.getTransaction().isActive()) em.getTransaction().rollback();
+                }
+            } finally {
+                release(em, sts);
+            }
+        } finally {
+            resume(sts);
+        }
+    }
+
+    private void release(EntityManager em, SimpleTransactionStatus status) {
+        try {
+            if (status.isTransactionStarted() && em.getTransaction().isActive()) {
+                em.getTransaction().rollback(); // a failed commit may leave it open
+            }
+        } catch (RuntimeException e) {
+            logger.debug("Rollback after failed completion also failed — {}", e.getMessage());
+        } finally {
+            restoreIsolation(em, status.getPreviousIsolationLevel());
+            EntityManagerHolder.clear();
+            em.close();
+        }
+    }
+
+    private static SimpleTransactionStatus joined() {
+        return new SimpleTransactionStatus(false, true);
+    }
+
+    /** Unbinds the current EntityManager (if any) and returns it, to be resumed on completion. */
+    private static EntityManager suspend() {
+        EntityManager current = EntityManagerHolder.get();
+        if (current != null) EntityManagerHolder.clear();
+        return current;
+    }
+
+    private SimpleTransactionStatus beginNew(TransactionDefinition definition, EntityManager suspended) {
         EntityManager em = emf.createEntityManager();
         EntityManagerHolder.set(em);
-        Integer previousIsolationLevel = applyIsolation(em, isolation);
-        em.getTransaction().begin();
-        if (readOnly) em.setFlushMode(FlushModeType.COMMIT);
         SimpleTransactionStatus status = new SimpleTransactionStatus(true, true);
+        status.setOwnedEm(em);
         status.setSuspendedEm(suspended);
-        status.setPreviousIsolationLevel(previousIsolationLevel);
+        try {
+            status.setPreviousIsolationLevel(applyIsolation(em, definition.isolation()));
+            em.getTransaction().begin();
+            if (definition.readOnly()) em.setFlushMode(FlushModeType.COMMIT);
+        } catch (RuntimeException e) {
+            try {
+                restoreIsolation(em, status.getPreviousIsolationLevel());
+                EntityManagerHolder.clear();
+                em.close();
+            } finally {
+                resume(status);
+            }
+            throw e;
+        }
         return status;
     }
 
-    private void resume(SimpleTransactionStatus status) {
+    private static void resume(SimpleTransactionStatus status) {
         if (status.getSuspendedEm() != null) {
             EntityManagerHolder.set(status.getSuspendedEm());
         }

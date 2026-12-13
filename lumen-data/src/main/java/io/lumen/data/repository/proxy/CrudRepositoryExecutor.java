@@ -2,6 +2,7 @@ package io.lumen.data.repository.proxy;
 
 import io.lumen.data.specification.Specification;
 import io.lumen.data.query.EntityMetadata;
+import io.lumen.data.transaction.LumenTransactionManager;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.Method;
@@ -11,8 +12,8 @@ import java.util.Optional;
 
 public class CrudRepositoryExecutor extends AbstractRepositoryExecutor {
 
-    public CrudRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
-        super(emf, entity);
+    public CrudRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity, LumenTransactionManager tm) {
+        super(emf, entity, tm);
     }
 
     @Override
@@ -30,10 +31,10 @@ public class CrudRepositoryExecutor extends AbstractRepositoryExecutor {
         return switch (method.getName()) {
             case "save"        -> inTransaction(() -> em().merge(args[0]));
             case "saveAll"     -> inTransaction(() -> saveAll((Iterable<?>) args[0]));
-            case "findById"    -> inTransaction(() -> Optional.ofNullable(em().find(entityClass, args[0])));
-            case "existsById"  -> inTransaction(() -> em().find(entityClass, args[0]) != null);
-            case "findAllById" -> inTransaction(() -> findAllById((Iterable<?>) args[0]));
-            case "count"       -> inTransaction(() -> count());
+            case "findById"    -> inReadOnlyTransaction(() -> Optional.ofNullable(em().find(entityClass, args[0])));
+            case "existsById"  -> inReadOnlyTransaction(() -> em().find(entityClass, args[0]) != null);
+            case "findAllById" -> inReadOnlyTransaction(() -> findAllById((Iterable<?>) args[0]));
+            case "count"       -> inReadOnlyTransaction(() -> count());
             case "deleteById"  -> { inTransaction(() -> { deleteById(args[0]); return null; }); yield null; }
             case "delete"      -> { inTransaction(() -> { deleteEntity(args[0]); return null; }); yield null; }
             case "deleteAll"   -> {
