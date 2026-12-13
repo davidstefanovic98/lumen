@@ -36,11 +36,11 @@ public class LumenDatasourceModule implements LumenModule {
             cls.getMethod("setJdbcUrl",           String.class).invoke(ds, env.getProperty("lumen.datasource.url"));
             cls.getMethod("setUsername",           String.class).invoke(ds, env.getProperty("lumen.datasource.username", ""));
             cls.getMethod("setPassword",           String.class).invoke(ds, env.getProperty("lumen.datasource.password", ""));
-            cls.getMethod("setMaximumPoolSize",       int.class).invoke(ds, Integer.parseInt(env.getProperty("lumen.datasource.pool.max-size", "10")));
-            cls.getMethod("setMinimumIdle",           int.class).invoke(ds, Integer.parseInt(env.getProperty("lumen.datasource.pool.min-idle", "2")));
-            cls.getMethod("setConnectionTimeout",    long.class).invoke(ds, Long.parseLong(env.getProperty("lumen.datasource.pool.connection-timeout-ms", "30000")));
-            cls.getMethod("setIdleTimeout",          long.class).invoke(ds, Long.parseLong(env.getProperty("lumen.datasource.pool.idle-timeout-ms", "600000")));
-            cls.getMethod("setMaxLifetime",          long.class).invoke(ds, Long.parseLong(env.getProperty("lumen.datasource.pool.max-lifetime-ms", "1800000")));
+            cls.getMethod("setMaximumPoolSize",       int.class).invoke(ds, env.getProperty("lumen.datasource.pool.max-size", Integer.class, 10));
+            cls.getMethod("setMinimumIdle",           int.class).invoke(ds, env.getProperty("lumen.datasource.pool.min-idle", Integer.class, 2));
+            cls.getMethod("setConnectionTimeout",    long.class).invoke(ds, env.getProperty("lumen.datasource.pool.connection-timeout-ms", Long.class, 30_000L));
+            cls.getMethod("setIdleTimeout",          long.class).invoke(ds, env.getProperty("lumen.datasource.pool.idle-timeout-ms", Long.class, 600_000L));
+            cls.getMethod("setMaxLifetime",          long.class).invoke(ds, env.getProperty("lumen.datasource.pool.max-lifetime-ms", Long.class, 1_800_000L));
             cls.getMethod("setPoolName",           String.class).invoke(ds, "LumenPool");
             return (DataSource) ds;
         } catch (ClassNotFoundException ignored) {

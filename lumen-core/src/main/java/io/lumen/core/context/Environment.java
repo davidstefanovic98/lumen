@@ -1,5 +1,9 @@
 package io.lumen.core.context;
 
+import io.lumen.core.convert.TypeCoercion;
+import io.lumen.core.convert.TypeCoercionException;
+import io.lumen.core.exception.InvalidPropertyValueException;
+
 import java.util.*;
 
 public class Environment {
@@ -23,16 +27,32 @@ public class Environment {
         return value != null ? value : defaultValue;
     }
 
+    /**
+     * The property converted to {@code type} via {@link TypeCoercion} - any of its supported
+     * types, including enums and {@code Duration}. Booleans are strict, so a typo fails instead of
+     * reading as {@code false}.
+     *
+     * @return the converted value, or {@code null} if the property is unset or blank
+     * @throws InvalidPropertyValueException if the value doesn't convert (names the key)
+     * @throws IllegalArgumentException if {@code type} isn't supported
+     */
     public <T> T getProperty(String key, Class<T> type) {
         String value = properties.get(key);
-        if (value == null) return null;
+        try {
+            return TypeCoercion.coerce(value, type);
+        } catch (TypeCoercionException e) {
+            throw new InvalidPropertyValueException(key, value, e);
+        }
+    }
 
-        if (type == String.class) return type.cast(value);
-        if (type == Integer.class || type == int.class) return type.cast(Integer.parseInt(value));
-        if (type == Long.class    || type == long.class)  return type.cast(Long.parseLong(value));
-        if (type == Boolean.class || type == boolean.class) return type.cast(Boolean.parseBoolean(value));
-
-        throw new IllegalArgumentException("Unsupported type: " + type);
+    /**
+     * Like {@link #getProperty(String, Class)}, but {@code defaultValue} when the property is
+     * unset or blank. Use this instead of hand-parsing {@code getProperty(key, "default")}, which
+     * bypasses the strict boolean and error-reporting rules.
+     */
+    public <T> T getProperty(String key, Class<T> type, T defaultValue) {
+        T value = getProperty(key, type);
+        return value != null ? value : defaultValue;
     }
 
     public void setActiveProfile(String profile) {

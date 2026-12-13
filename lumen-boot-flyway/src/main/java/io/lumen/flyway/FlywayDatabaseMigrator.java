@@ -21,9 +21,9 @@ public class FlywayDatabaseMigrator implements DatabaseMigrator {
         this.flyway = Flyway.configure()
                 .dataSource(dataSource)
                 .locations(env.getProperty("lumen.flyway.locations", "classpath:db/migration"))
-                .baselineOnMigrate(Boolean.parseBoolean(env.getProperty("lumen.flyway.baseline-on-migrate", "false")))
+                .baselineOnMigrate(env.getProperty("lumen.flyway.baseline-on-migrate", Boolean.class, false))
                 .table(env.getProperty("lumen.flyway.table", "flyway_schema_history"))
-                .outOfOrder(Boolean.parseBoolean(env.getProperty("lumen.flyway.out-of-order", "false")))
+                .outOfOrder(env.getProperty("lumen.flyway.out-of-order", Boolean.class, false))
                 .load();
     }
 

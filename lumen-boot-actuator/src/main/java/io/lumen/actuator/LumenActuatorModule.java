@@ -16,8 +16,7 @@ public class LumenActuatorModule implements LumenModule {
     @Override
     public void init(LightContainer container, String... basePackages) {
         Environment env = container.getLight(Environment.class);
-        boolean enabled = Boolean.parseBoolean(
-                env != null ? env.getProperty("lumen.actuator.enabled", "true") : "true");
+        boolean enabled = env == null || env.getProperty("lumen.actuator.enabled", Boolean.class, true);
 
         if (!enabled) {
             logger.info("Actuator disabled (lumen.actuator.enabled=false)");
@@ -29,8 +28,8 @@ public class LumenActuatorModule implements LumenModule {
 
         String basePath = env != null ? env.getProperty("lumen.actuator.base-path", "/actuator") : "/actuator";
 
-        boolean securityEnabled = Boolean.parseBoolean(
-                env != null ? env.getProperty("lumen.actuator.security.enabled", "true") : "true");
+        boolean securityEnabled = env == null
+                || env.getProperty("lumen.actuator.security.enabled", Boolean.class, true);
 
         if (securityEnabled) {
             try {

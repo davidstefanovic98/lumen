@@ -43,6 +43,16 @@ class ConfigurationPropertiesTest {
         private List<String> allowedOrigins;
     }
 
+    enum Mode { STRICT, LENIENT }
+
+    @ConfigurationProperties("typed")
+    static class TypedProperties {
+        private Mode mode = Mode.STRICT;
+        private java.time.Duration timeout;
+        private List<Integer> ports;
+        private boolean enabled;
+    }
+
     static class NotAnnotated {
         private String value = "default";
     }
@@ -108,6 +118,32 @@ class ConfigurationPropertiesTest {
         AppProperties props = bind(new AppProperties());
 
         assertEquals(List.of("http://localhost:3000", "http://localhost:5173"), props.allowedOrigins);
+    }
+
+    @Test
+    void bindsEnumDurationAndTypedList() {
+        // Enum and Duration fields used to receive the raw String (field.set → IllegalArgumentException),
+        // and List<Integer> got a List<String> through erasure
+        env.setProperty("typed.mode", "lenient");
+        env.setProperty("typed.timeout", "5s");
+        env.setProperty("typed.ports", "8080, 8443");
+
+        TypedProperties props = bind(new TypedProperties());
+
+        assertEquals(Mode.LENIENT, props.mode);
+        assertEquals(java.time.Duration.ofSeconds(5), props.timeout);
+        assertEquals(List.of(8080, 8443), props.ports);
+        assertEquals(Integer.class, props.ports.get(0).getClass());
+    }
+
+    @Test
+    void misspelledBoolean_failsNamingTheKey() {
+        env.setProperty("typed.enabled", "ture");
+
+        var ex = assertThrows(io.lumen.core.exception.InvalidPropertyValueException.class,
+                () -> bind(new TypedProperties()));
+
+        assertEquals("typed.enabled", ex.getKey());
     }
 
     @Test

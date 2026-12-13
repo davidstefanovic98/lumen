@@ -1,6 +1,7 @@
 package io.lumen.core.config;
 
 import io.lumen.core.context.Environment;
+import io.lumen.core.convert.TypeCoercion;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -26,14 +27,7 @@ public class Config {
     }
 
     public <T> T get(String key, Class<T> type) {
-        String value = properties.get(key);
-        if (value == null) return null;
-
-        if (type == String.class) return type.cast(value);
-        if (type == Integer.class || type == int.class) return type.cast(Integer.parseInt(value));
-        if (type == Boolean.class || type == boolean.class) return type.cast(Boolean.parseBoolean(value));
-
-        throw new IllegalArgumentException("Unsupported type: " + type);
+        return TypeCoercion.coerce(properties.get(key), type);
     }
 
     // --- environment-aware ---

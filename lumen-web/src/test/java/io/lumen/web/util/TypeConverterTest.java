@@ -32,7 +32,9 @@ class TypeConverterTest {
         var thrown = assertThrows(TypeConversionException.class,
                 () -> TypeConverter.convert("not-a-number", int.class));
 
-        assertInstanceOf(NumberFormatException.class, thrown.getCause());
+        // the shared lumen-core failure is kept as the cause, with the parser's own below it
+        assertInstanceOf(io.lumen.core.convert.TypeCoercionException.class, thrown.getCause());
+        assertInstanceOf(NumberFormatException.class, thrown.getCause().getCause());
         assertTrue(thrown.getMessage().contains("not-a-number"));
     }
 
@@ -47,7 +49,33 @@ class TypeConverterTest {
     }
 
     @Test
-    void convert_unsupportedType_throwsIllegalArgumentException() {
-        assertThrows(IllegalArgumentException.class, () -> TypeConverter.convert("x", Object.class));
+    void convert_unsupportedType_isAServerSideIllegalArgumentException_notA400() {
+        var ex = assertThrows(IllegalArgumentException.class, () -> TypeConverter.convert("x", Thread.class));
+        assertFalse(TypeConversionException.class.isInstance(ex));
+    }
+
+    enum Status { OPEN, CLOSED }
+
+    @Test
+    void convert_enum() {
+        // used to be "Unsupported parameter type" - a 500 for @RequestParam Status status
+        assertEquals(Status.CLOSED, TypeConverter.convert("closed", Status.class));
+    }
+
+    @Test
+    void convert_unknownEnumConstant_is400WithTheValidValues() {
+        var ex = assertThrows(TypeConversionException.class, () -> TypeConverter.convert("PENDING", Status.class));
+        assertTrue(ex.getMessage().contains("[OPEN, CLOSED]"), ex.getMessage());
+    }
+
+    @Test
+    void convert_misspelledBoolean_is400_notSilentlyFalse() {
+        assertThrows(TypeConversionException.class, () -> TypeConverter.convert("ture", boolean.class));
+    }
+
+    @Test
+    void convert_uuid() {
+        var id = java.util.UUID.randomUUID();
+        assertEquals(id, TypeConverter.convert(id.toString(), java.util.UUID.class));
     }
 }

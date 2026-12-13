@@ -11,9 +11,15 @@
 
     <artifactId>lumen-gleam</artifactId>
 
-    <!-- Pure library — no LumenModule, no SPI, no framework dependencies. -->
+    <!-- Library — no LumenModule, no SPI. Depends on lumen-core only for its shared utilities
+         (TypeCoercion, ReflectionUtil.invokeUnwrapped), the way SpEL depends on spring-core. -->
 
     <dependencies>
+        <dependency>
+            <groupId>io.lumen</groupId>
+            <artifactId>lumen-core</artifactId>
+            <version>1.0.2</version>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

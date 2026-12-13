@@ -38,6 +38,12 @@ public class RequestHeaderArgumentResolver implements MethodArgumentResolver {
                             + parameter.getType().getSimpleName());
         }
 
-        return convert(value, parameter.getType());
+        Object converted = convert(value, parameter.getType());
+        if (converted == null && value != null && ann.required()) {
+            throw new MissingRequestHeaderException(
+                    "Required header '" + name + "' for parameter of type "
+                            + parameter.getType().getSimpleName() + " is present but empty");
+        }
+        return converted;
     }
 }

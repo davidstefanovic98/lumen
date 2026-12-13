@@ -55,9 +55,17 @@ public class RequestParamArgumentResolver implements MethodArgumentResolver {
             ));
         }
 
-        if (isSimpleType(type)) {
-            return convert(value, type);
+        if (!isSimpleType(type)) {
+            return ObjectBinder.bind(type, request);
         }
-        return ObjectBinder.bind(type, request);
+        Object converted = convert(value, type);
+        if (converted == null && value != null && rp.required()) {
+            // ?n= for a non-String type converts to null; a required parameter must not be
+            // silently null (same as Spring's "present but converted to null")
+            throw new MissingRequestParameterException(String.format(
+                    "Required request parameter '%s' for method parameter of type %s is present but empty",
+                    name, type.getSimpleName()));
+        }
+        return converted;
     }
 }

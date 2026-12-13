@@ -3,6 +3,7 @@ package io.lumen.context;
 import io.lumen.core.component.Dependency;
 import io.lumen.core.component.processor.DependencyProvider;
 import io.lumen.core.context.Environment;
+import io.lumen.core.convert.TypeCoercion;
 import io.lumen.gleam.Gleam;
 import io.lumen.gleam.StandardEvaluationContext;
 
@@ -27,7 +28,13 @@ public class PropertyDependencyProvider implements DependencyProvider {
             StandardEvaluationContext ctx = new StandardEvaluationContext(environment);
             ctx.setVariable("env", environment);
             Object result = Gleam.evaluate(expr, ctx);
-            return coerce(result, dependency.getType());
+            try {
+                return TypeCoercion.coerce(result, dependency.getType());
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("@Value(\"" + key + "\") evaluated to '" + result
+                        + "', which can't be injected as " + dependency.getType().getSimpleName()
+                        + ": " + e.getMessage(), e);
+            }
         }
 
         // ${property.key} — property lookup (existing behaviour)
@@ -37,18 +44,5 @@ public class PropertyDependencyProvider implements DependencyProvider {
     @Override
     public boolean canProvide(Dependency dependency) {
         return dependency.getValueKey() != null;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> T coerce(Object value, Class<T> type) {
-        if (value == null) return null;
-        if (type == null || type.isInstance(value)) return (T) value;
-        String s = value.toString();
-        if (type == String.class)                        return type.cast(s);
-        if (type == int.class || type == Integer.class)  return type.cast(Integer.parseInt(s));
-        if (type == long.class || type == Long.class)    return type.cast(Long.parseLong(s));
-        if (type == boolean.class || type == Boolean.class) return type.cast(Boolean.parseBoolean(s));
-        if (type == double.class || type == Double.class) return type.cast(Double.parseDouble(s));
-        return (T) value;
     }
 }
