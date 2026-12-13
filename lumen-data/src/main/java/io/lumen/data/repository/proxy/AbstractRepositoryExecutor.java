@@ -4,68 +4,57 @@ import io.lumen.data.pageable.Pageable;
 import io.lumen.data.pageable.Sort;
 import io.lumen.data.query.EntityMetadata;
 import io.lumen.data.transaction.EntityManagerHolder;
-import io.lumen.data.transaction.LumenTransactionManager;
-import io.lumen.data.transaction.TransactionDefinition;
-import io.lumen.data.transaction.TransactionTemplate;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Root;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 
-abstract class AbstractRepositoryExecutor implements RepositoryFragment {
+/**
+ * Shared helpers for the repository executors. Executors only produce
+ * {@link RepositoryOperation}s; the transaction each one runs in is applied by
+ * {@link JpaRepositoryInterceptor}, which binds the EntityManager that {@link #em()} returns.
+ */
+abstract class AbstractRepositoryExecutor {
     protected final EntityManagerFactory emf;
     protected final EntityMetadata entity;
     protected final Class<?> entityClass;
-    private final TransactionTemplate transactions;
 
-    /**
-     * @param transactionManager the container's manager: repository calls take part in the same
-     *                           transactions (propagation, isolation, rollback rules) as
-     *                           {@code @Transactional} methods instead of a private begin/commit
-     */
-    protected AbstractRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity,
-                                         LumenTransactionManager transactionManager) {
+    protected AbstractRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
         this.emf = emf;
         this.entity = entity;
         this.entityClass = entity.javaType();
-        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     protected EntityManager em() {
         EntityManager em = EntityManagerHolder.get();
         if (em == null)
-            throw new IllegalStateException("No EntityManager bound to thread — must be called within inTransaction()/inReadOnlyTransaction()");
+            throw new IllegalStateException("No EntityManager bound to thread - repository operations run inside the transaction JpaRepositoryInterceptor opens");
         return em;
     }
 
-    /**
-     * Runs a write in a read-write {@code REQUIRED} transaction: joins the caller's transaction,
-     * or begins (and completes) its own.
-     */
-    protected <T> T inTransaction(Callable<T> action) {
-        return execute(TransactionDefinition.REQUIRED, action);
-    }
-
-    /** Runs a read in a read-only {@code REQUIRED} transaction (Spring Data's default for reads). */
-    protected <T> T inReadOnlyTransaction(Callable<T> action) {
-        return execute(TransactionDefinition.READ_ONLY, action);
-    }
-
-    private <T> T execute(TransactionDefinition definition, Callable<T> action) {
+    /** {@code iface}'s own method {@code name(parameterTypes)}: the key of a fragment's operation. */
+    protected static Method method(Class<?> iface, String name, Class<?>... parameterTypes) {
         try {
-            return transactions.execute(definition, action::call);
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable t) {
-            // JPA operations only throw unchecked exceptions; nothing here declares a checked one
-            throw new IllegalStateException("Repository operation failed", t);
+            return iface.getDeclaredMethod(name, parameterTypes);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException(iface.getSimpleName() + " has no method " + name, e);
         }
+    }
+
+    /**
+     * Rejects a {@code null} {@code Sort}/{@code Pageable}/{@code Specification} with a clear
+     * message (Spring Data does the same) instead of a {@code NullPointerException} from deep
+     * inside query building.
+     */
+    protected static <T> T notNull(T argument, String name) {
+        if (argument == null) throw new IllegalArgumentException(name + " must not be null");
+        return argument;
     }
 
     @SuppressWarnings("unchecked")

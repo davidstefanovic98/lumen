@@ -1,43 +1,40 @@
 package io.lumen.data.repository.proxy;
 
 import io.lumen.data.query.EntityMetadata;
-import io.lumen.data.transaction.LumenTransactionManager;
+import io.lumen.data.repository.JpaRepository;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-public class JpaRepositoryExecutor extends AbstractRepositoryExecutor {
+import static io.lumen.data.repository.proxy.RepositoryOperation.read;
+import static io.lumen.data.repository.proxy.RepositoryOperation.write;
+import static java.util.Map.entry;
 
-    public JpaRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity, LumenTransactionManager tm) {
-        super(emf, entity, tm);
+public class JpaRepositoryExecutor extends AbstractRepositoryExecutor implements RepositoryFragment {
+
+    public JpaRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
+        super(emf, entity);
     }
 
     @Override
-    public boolean canHandle(Method method, Object[] args) {
-        return switch (method.getName()) {
-            case "flush", "saveAndFlush", "saveAllAndFlush", "deleteAllInBatch", "getReferenceById" -> true;
-            default -> false;
-        };
+    public Class<?> implementedInterface() {
+        return JpaRepository.class;
     }
 
     @Override
-    public Object invoke(Method method, Object[] args) {
-        return switch (method.getName()) {
-            case "flush"           -> { inTransaction(() -> { em().flush(); return null; }); yield null; }
-            case "saveAndFlush"    -> inTransaction(() -> { Object r = em().merge(args[0]); em().flush(); return r; });
-            case "saveAllAndFlush" -> inTransaction(() -> { var r = saveAll((Iterable<?>) args[0]); em().flush(); return r; });
-            case "deleteAllInBatch" -> {
-                if (args == null || args.length == 0)
-                    inTransaction(() -> { em().createQuery(entity.deleteAll()).executeUpdate(); return null; });
-                else
-                    inTransaction(() -> { deleteAllInBatch((Iterable<?>) args[0]); return null; });
-                yield null;
-            }
-            case "getReferenceById" -> inReadOnlyTransaction(() -> em().getReference(entityClass, args[0]));
-            default -> throw new UnsupportedOperationException(method.getName());
-        };
+    public Map<Method, RepositoryOperation> operations() {
+        Class<?> jpa = JpaRepository.class;
+        return Map.ofEntries(
+                entry(method(jpa, "flush"),                            write(args -> { em().flush(); return null; })),
+                entry(method(jpa, "saveAndFlush", Object.class),       write(args -> { Object r = em().merge(args[0]); em().flush(); return r; })),
+                entry(method(jpa, "saveAllAndFlush", Iterable.class),  write(args -> { var r = saveAll((Iterable<?>) args[0]); em().flush(); return r; })),
+                entry(method(jpa, "deleteAllInBatch"),                 write(args -> { em().createQuery(entity.deleteAll()).executeUpdate(); return null; })),
+                entry(method(jpa, "deleteAllInBatch", Iterable.class), write(args -> { deleteAllInBatch((Iterable<?>) args[0]); return null; })),
+                entry(method(jpa, "getReferenceById", Object.class),   read(args -> em().getReference(entityClass, args[0])))
+        );
     }
 
     /**

@@ -56,7 +56,7 @@ class RepositoryTransactionTest {
     void setup() {
         tm = new RecordingTransactionManager(new JpaTransactionManager(emf));
         repo = ProxyFactory.createInterfaceProxy(TestUserRepository.class,
-                List.of(new JpaRepositoryInterceptor(emf, TestUser.class, new CompositeQueryParser(), tm)));
+                List.of(new JpaRepositoryInterceptor(TestUserRepository.class, emf, new CompositeQueryParser(), tm)));
         repo.save(new TestUser("Alice", 30));
     }
 

@@ -33,7 +33,7 @@ class PageableSpecificationTest {
     @BeforeEach
     void setup() {
         em = emf.createEntityManager();
-        var interceptor = new JpaRepositoryInterceptor(emf, TestUser.class, new CompositeQueryParser(), new JpaTransactionManager(emf));
+        var interceptor = new JpaRepositoryInterceptor(TestUserRepository.class, emf, new CompositeQueryParser(), new JpaTransactionManager(emf));
         repo = ProxyFactory.createInterfaceProxy(TestUserRepository.class, List.of(interceptor));
 
         em.getTransaction().begin();

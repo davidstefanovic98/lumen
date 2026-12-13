@@ -5,17 +5,13 @@ import io.lumen.data.pageable.Pageable;
 import io.lumen.data.query.EntityMetadata;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Method;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AbstractRepositoryExecutorTest {
 
     static class NoopExecutor extends AbstractRepositoryExecutor {
-        NoopExecutor() { super(null, new EntityMetadata(Object.class, "Object", "id"), null); }
-        @Override public boolean canHandle(Method method, Object[] args) { return false; }
-        @Override public Object invoke(Method method, Object[] args) { return null; }
+        NoopExecutor() { super(null, new EntityMetadata(Object.class, "Object", "id")); }
     }
 
     private final NoopExecutor executor = new NoopExecutor();

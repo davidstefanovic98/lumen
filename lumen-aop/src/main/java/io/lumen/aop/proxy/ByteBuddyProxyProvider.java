@@ -14,6 +14,8 @@ import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
 import java.lang.invoke.MethodHandles;
 import net.bytebuddy.implementation.InvocationHandlerAdapter;
 import net.bytebuddy.implementation.MethodDelegation;
+import net.bytebuddy.description.method.MethodDescription;
+import net.bytebuddy.matcher.ElementMatcher;
 import net.bytebuddy.matcher.ElementMatchers;
 
 import java.lang.reflect.Field;
@@ -75,7 +77,10 @@ public class ByteBuddyProxyProvider implements ProxyProvider {
 
     @Override
     public <T> T createInterfaceProxy(Class<T> type, List<MethodInterceptor> interceptors) {
-        return createProxy(type, new ByteBuddyInterfaceInterceptor(interceptors));
+        // Object's equals/hashCode/toString are not part of the interface: keep the inherited
+        // identity semantics instead of handing them to interceptors that implement the interface
+        return createProxy(type, new ByteBuddyInterfaceInterceptor(interceptors),
+                ElementMatchers.not(ElementMatchers.isDeclaredBy(Object.class)));
     }
 
     @Override
@@ -112,10 +117,14 @@ public class ByteBuddyProxyProvider implements ProxyProvider {
     }
 
     private <T> T createProxy(Class<T> type, Object interceptor) {
+        return createProxy(type, interceptor, ElementMatchers.any());
+    }
+
+    private <T> T createProxy(Class<T> type, Object interceptor, ElementMatcher<? super MethodDescription> methods) {
         try {
             Class<? extends T> proxyClass = new ByteBuddy()
                     .subclass(type)
-                    .method(ElementMatchers.any())
+                    .method(methods)
                     .intercept(MethodDelegation.to(interceptor))
                     .make()
                     .load(type.getClassLoader(), ClassLoadingStrategy.UsingLookup.of(MethodHandles.privateLookupIn(type, MethodHandles.lookup())))
