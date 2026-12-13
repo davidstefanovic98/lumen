@@ -2,6 +2,7 @@ package io.lumen.data.repository.proxy;
 
 import io.lumen.data.pageable.PageRequest;
 import io.lumen.data.pageable.Pageable;
+import io.lumen.data.query.EntityMetadata;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -12,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class AbstractRepositoryExecutorTest {
 
     static class NoopExecutor extends AbstractRepositoryExecutor {
-        NoopExecutor() { super(null, Object.class); }
+        NoopExecutor() { super(null, new EntityMetadata(Object.class, "Object", "id")); }
         @Override public boolean canHandle(Method method, Object[] args) { return false; }
         @Override public Object invoke(Method method, Object[] args) { return null; }
     }

@@ -1,6 +1,7 @@
 package io.lumen.data.repository.proxy;
 
 import io.lumen.data.specification.Specification;
+import io.lumen.data.query.EntityMetadata;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.Method;
@@ -10,8 +11,8 @@ import java.util.Optional;
 
 public class CrudRepositoryExecutor extends AbstractRepositoryExecutor {
 
-    public CrudRepositoryExecutor(EntityManagerFactory emf, Class<?> entityClass) {
-        super(emf, entityClass);
+    public CrudRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
+        super(emf, entity);
     }
 
     @Override
@@ -37,7 +38,7 @@ public class CrudRepositoryExecutor extends AbstractRepositoryExecutor {
             case "delete"      -> { inTransaction(() -> { deleteEntity(args[0]); return null; }); yield null; }
             case "deleteAll"   -> {
                 if (args == null || args.length == 0)
-                    inTransaction(() -> { em().createQuery("DELETE FROM " + entityClass.getSimpleName() + " e").executeUpdate(); return null; });
+                    inTransaction(() -> { em().createQuery(entity.deleteAll()).executeUpdate(); return null; });
                 else
                     inTransaction(() -> { for (Object e : (Iterable<?>) args[0]) deleteEntity(e); return null; });
                 yield null;
@@ -56,7 +57,7 @@ public class CrudRepositoryExecutor extends AbstractRepositoryExecutor {
     }
 
     private long count() {
-        return em().createQuery("SELECT COUNT(e) FROM " + entityClass.getSimpleName() + " e", Long.class)
+        return em().createQuery(entity.countAll(), Long.class)
                 .getSingleResult();
     }
 

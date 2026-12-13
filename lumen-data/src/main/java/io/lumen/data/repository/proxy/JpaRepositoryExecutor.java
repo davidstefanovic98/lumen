@@ -1,5 +1,6 @@
 package io.lumen.data.repository.proxy;
 
+import io.lumen.data.query.EntityMetadata;
 import jakarta.persistence.EntityManagerFactory;
 
 import java.lang.reflect.Method;
@@ -8,8 +9,8 @@ import java.util.List;
 
 public class JpaRepositoryExecutor extends AbstractRepositoryExecutor {
 
-    public JpaRepositoryExecutor(EntityManagerFactory emf, Class<?> entityClass) {
-        super(emf, entityClass);
+    public JpaRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
+        super(emf, entity);
     }
 
     @Override
@@ -28,7 +29,7 @@ public class JpaRepositoryExecutor extends AbstractRepositoryExecutor {
             case "saveAllAndFlush" -> inTransaction(() -> { var r = saveAll((Iterable<?>) args[0]); em().flush(); return r; });
             case "deleteAllInBatch" -> {
                 if (args == null || args.length == 0)
-                    inTransaction(() -> { em().createQuery("DELETE FROM " + entityClass.getSimpleName() + " e").executeUpdate(); return null; });
+                    inTransaction(() -> { em().createQuery(entity.deleteAll()).executeUpdate(); return null; });
                 else
                     inTransaction(() -> { deleteAllInBatch((Iterable<?>) args[0]); return null; });
                 yield null;
@@ -53,13 +54,8 @@ public class JpaRepositoryExecutor extends AbstractRepositoryExecutor {
         }
         if (ids.isEmpty()) return;
 
-        em().createQuery("DELETE FROM " + entityClass.getSimpleName() + " e WHERE e." + idAttributeName() + " IN :ids")
+        em().createQuery(entity.deleteAll() + " WHERE " + EntityMetadata.ALIAS + "." + entity.idAttributeName() + " IN :ids")
                 .setParameter("ids", ids)
                 .executeUpdate();
-    }
-
-    private String idAttributeName() {
-        var entityType = em().getMetamodel().entity(entityClass);
-        return entityType.getId(entityType.getIdType().getJavaType()).getName();
     }
 }

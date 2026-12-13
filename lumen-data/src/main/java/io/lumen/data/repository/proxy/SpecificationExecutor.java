@@ -5,6 +5,7 @@ import io.lumen.data.pageable.PageImpl;
 import io.lumen.data.pageable.Pageable;
 import io.lumen.data.pageable.Sort;
 import io.lumen.data.specification.Specification;
+import io.lumen.data.query.EntityMetadata;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.NoResultException;
 import jakarta.persistence.criteria.*;
@@ -15,8 +16,8 @@ import java.util.Optional;
 
 public class SpecificationExecutor extends AbstractRepositoryExecutor {
 
-    public SpecificationExecutor(EntityManagerFactory emf, Class<?> entityClass) {
-        super(emf, entityClass);
+    public SpecificationExecutor(EntityManagerFactory emf, EntityMetadata entity) {
+        super(emf, entity);
     }
 
     @Override

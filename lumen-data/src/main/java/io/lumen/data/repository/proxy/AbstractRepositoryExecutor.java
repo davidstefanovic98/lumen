@@ -2,6 +2,7 @@ package io.lumen.data.repository.proxy;
 
 import io.lumen.data.pageable.Pageable;
 import io.lumen.data.pageable.Sort;
+import io.lumen.data.query.EntityMetadata;
 import io.lumen.data.transaction.EntityManagerHolder;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -16,11 +17,13 @@ import java.util.stream.Collectors;
 
 abstract class AbstractRepositoryExecutor implements RepositoryFragment {
     protected final EntityManagerFactory emf;
+    protected final EntityMetadata entity;
     protected final Class<?> entityClass;
 
-    protected AbstractRepositoryExecutor(EntityManagerFactory emf, Class<?> entityClass) {
+    protected AbstractRepositoryExecutor(EntityManagerFactory emf, EntityMetadata entity) {
         this.emf = emf;
-        this.entityClass = entityClass;
+        this.entity = entity;
+        this.entityClass = entity.javaType();
     }
 
     protected EntityManager em() {
@@ -66,7 +69,7 @@ abstract class AbstractRepositoryExecutor implements RepositoryFragment {
     protected String orderByClause(Sort sort) {
         if (!sort.isSorted()) return "";
         return " ORDER BY " + sort.getOrders().stream()
-                .map(o -> "e." + o.getProperty() + " " + o.getDirection().name())
+                .map(o -> EntityMetadata.ALIAS + "." + o.getProperty() + " " + o.getDirection().name())
                 .collect(Collectors.joining(", "));
     }
 

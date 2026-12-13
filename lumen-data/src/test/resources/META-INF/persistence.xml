@@ -6,6 +6,7 @@
              version="3.0">
     <persistence-unit name="lumen-test" transaction-type="RESOURCE_LOCAL">
         <class>io.lumen.data.repository.TestUser</class>
+        <class>io.lumen.data.repository.RenamedEntity</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="jakarta.persistence.jdbc.driver"   value="org.h2.Driver"/>
