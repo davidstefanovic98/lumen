@@ -3,6 +3,7 @@ package io.lumen.it;
 import io.lumen.async.AsyncProcessor;
 import io.lumen.async.annotation.Async;
 import io.lumen.cache.CacheProcessor;
+import io.lumen.cache.SimpleKeyGenerator;
 import io.lumen.cache.SimpleCacheManager;
 import io.lumen.cache.annotation.Cacheable;
 import io.lumen.security.annotation.PreAuthorize;
@@ -104,7 +105,7 @@ class AsyncProcessorPreProxiedTest {
     @Test
     void asyncMethod_runsOnPoolThread_whenPreProxiedByCache() throws Exception {
         var executor = namedExecutor();
-        var cacheProcessor = new CacheProcessor(new SimpleCacheManager());
+        var cacheProcessor = new CacheProcessor(new SimpleCacheManager(), new SimpleKeyGenerator());
         var asyncProcessor = new AsyncProcessor(executor, (ex, m, a) -> {}, List::of);
 
         var delegate = new WorkServiceImpl();
@@ -129,7 +130,7 @@ class AsyncProcessorPreProxiedTest {
     @Test
     void cacheProxy_remainsFunctional_throughAsyncProxyLayer() {
         var executor = namedExecutor();
-        var cacheProcessor = new CacheProcessor(new SimpleCacheManager());
+        var cacheProcessor = new CacheProcessor(new SimpleCacheManager(), new SimpleKeyGenerator());
         var asyncProcessor = new AsyncProcessor(executor, (ex, m, a) -> {}, List::of);
 
         var delegate = new WorkServiceImpl();
@@ -178,7 +179,7 @@ class AsyncProcessorPreProxiedTest {
 
     @Test
     void hasAsyncMethods_detectsAnnotationThroughProxyHierarchy() {
-        var cacheProcessor = new CacheProcessor(new SimpleCacheManager());
+        var cacheProcessor = new CacheProcessor(new SimpleCacheManager(), new SimpleKeyGenerator());
         var asyncProcessor = new AsyncProcessor(
                 Executors.newSingleThreadExecutor(), (ex, m, a) -> {}, List::of);
 
