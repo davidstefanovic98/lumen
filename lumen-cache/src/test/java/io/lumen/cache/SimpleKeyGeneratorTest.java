@@ -1,6 +1,5 @@
 package io.lumen.cache;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
@@ -9,88 +8,56 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SimpleKeyGeneratorTest {
 
-    private SimpleKeyGenerator gen;
-
-    @BeforeEach
-    void setUp() {
-        gen = new SimpleKeyGenerator();
-    }
-
-    // --- generate() ---
+    private final SimpleKeyGenerator gen = new SimpleKeyGenerator();
 
     @Test
-    void generateNoArgs() throws Exception {
-        Method m = Subject.class.getMethod("noArgs");
-        assertEquals("Subject#noArgs", gen.generate(null, m));
+    void noArgs_isEmptyKey() throws Exception {
+        assertSame(SimpleKey.EMPTY, gen.generate(null, method("noArgs")));
     }
 
     @Test
-    void generateOneArg() throws Exception {
-        Method m = Subject.class.getMethod("oneArg", Long.class);
-        assertEquals("Subject#oneArg:42", gen.generate(null, m, 42L));
+    void singleArg_isTheArgumentItself() throws Exception {
+        assertEquals(42L, gen.generate(null, method("oneArg", Long.class), 42L));
     }
 
     @Test
-    void generateMultipleArgs() throws Exception {
-        Method m = Subject.class.getMethod("twoArgs", Long.class, String.class);
-        String key = gen.generate(null, m, 1L, "hello").toString();
-        assertTrue(key.startsWith("Subject#twoArgs:"));
-        assertTrue(key.contains("1"));
-        assertTrue(key.contains("hello"));
+    void keyDoesNotDependOnTheMethod_soEvictReachesWhatAnotherMethodCached() throws Exception {
+        assertEquals(gen.generate(null, method("oneArg", Long.class), 1L),
+                gen.generate(null, method("otherOneArg", Long.class), 1L));
     }
 
     @Test
-    void generateIncludesDeclaringClassName_preventsDefaultKeyCrossMethodCollision() throws Exception {
-        Method m1 = Subject.class.getMethod("oneArg", Long.class);
-        Method m2 = Subject.class.getMethod("twoArgs", Long.class, String.class);
-        // Two different methods with the same arg value must produce different default keys.
-        assertNotEquals(gen.generate(null, m1, 1L), gen.generate(null, m2, 1L, "x"));
-    }
-
-    // --- resolveKey() ---
-
-    @Test
-    void resolveKeyBlankFallsBackToGenerate() throws Exception {
-        Method m = Subject.class.getMethod("oneArg", Long.class);
-        Object key = gen.resolveKey("", m, null, new Object[]{99L});
-        assertEquals("Subject#oneArg:99", key);
+    void severalArgs_areComparedByEquals() throws Exception {
+        Method m = method("twoArgs", Long.class, String.class);
+        assertEquals(gen.generate(null, m, 1L, "a"), gen.generate(null, m, 1L, "a"));
+        assertNotEquals(gen.generate(null, m, 1L, "a"), gen.generate(null, m, 1L, "b"));
     }
 
     @Test
-    void resolveKeyParamExpression() throws Exception {
-        Method m = Subject.class.getMethod("oneArg", Long.class);
-        Object key = gen.resolveKey("#id", m, null, new Object[]{7L});
-        assertEquals(7L, key);
+    void differentTypesWithTheSameToString_doNotCollide() throws Exception {
+        Method m = method("twoArgs", Long.class, String.class);
+        assertNotEquals(gen.generate(null, m, 1L, "x"), gen.generate(null, m, "1", "x"));
     }
 
     @Test
-    void resolveKeyLiteralPassedThrough() throws Exception {
-        Method m = Subject.class.getMethod("oneArg", Long.class);
-        Object key = gen.resolveKey("fixed-key", m, null, new Object[]{7L});
-        assertEquals("fixed-key", key);
+    void nullOrArraySingleArg_isWrapped() throws Exception {
+        Method m = method("oneArg", Long.class);
+        assertEquals(new SimpleKey((Object) null), gen.generate(null, m, (Object) null));
+
+        Object arrayKey = gen.generate(null, m, (Object) new int[]{1, 2});
+        assertInstanceOf(SimpleKey.class, arrayKey);
+        assertEquals(arrayKey, gen.generate(null, m, (Object) new int[]{1, 2}), "arrays compared deeply");
     }
 
-    @Test
-    void resolveKeyUnknownParam_returnsNull() throws Exception {
-        Method m = Subject.class.getMethod("oneArg", Long.class);
-        // "#unknown" is not a param name — Gleam returns null for unset variables
-        Object key = gen.resolveKey("#unknown", m, null, new Object[]{7L});
-        assertNull(key);
+    private static Method method(String name, Class<?>... types) throws NoSuchMethodException {
+        return Subject.class.getMethod(name, types);
     }
 
-    @Test
-    void resolveKeyPropertyChain() throws Exception {
-        Method m = Subject.class.getMethod("oneArg", Long.class);
-        record Product(Long id) {}
-        Object key = gen.resolveKey("#id", m, null, new Object[]{42L});
-        assertEquals(42L, key);
-    }
-
-    // helper class compiled with -parameters so param names are available
     @SuppressWarnings("unused")
     static class Subject {
         public void noArgs() {}
         public void oneArg(Long id) {}
+        public void otherOneArg(Long id) {}
         public void twoArgs(Long id, String name) {}
     }
 }

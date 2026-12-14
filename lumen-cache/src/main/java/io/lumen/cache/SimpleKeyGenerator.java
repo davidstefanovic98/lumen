@@ -1,46 +1,29 @@
 package io.lumen.cache;
 
-import io.lumen.gleam.Gleam;
-import io.lumen.gleam.StandardEvaluationContext;
-
 import java.lang.reflect.Method;
-import java.lang.reflect.Parameter;
-import java.util.Arrays;
 
+/**
+ * Default {@link CacheKeyGenerator}, the same as Spring's: the key is the arguments, and only
+ * the arguments. No arguments is {@link SimpleKey#EMPTY}; a single non-null, non-array argument
+ * is the key itself; anything else is a {@link SimpleKey} over all of them.
+ *
+ * <p>The method is deliberately not part of the key. A default-key {@code @CacheEvict} or
+ * {@code @CachePut} has to address the entry a {@code @Cacheable} on a <em>different</em>
+ * method stored ({@code delete(id)} evicting what {@code findById(id)} cached), which is
+ * impossible if the method name is in the key. The flip side, as in Spring: two methods that
+ * share a cache and are called with equal arguments share an entry, so give such methods
+ * separate caches or explicit keys.
+ */
 public class SimpleKeyGenerator implements CacheKeyGenerator {
 
     @Override
     public Object generate(Object target, Method method, Object... params) {
-        String prefix = method.getDeclaringClass().getSimpleName() + "#" + method.getName();
-        if (params.length == 0)
-            return prefix;
-        if (params.length == 1)
-            return prefix + ":" + params[0];
-        return prefix + ":" + Arrays.toString(params);
-    }
-
-    /**
-     * Resolves a cache key expression against the method invocation.
-     * <ul>
-     *   <li>Blank → {@link #generate(Object, Method, Object...)}</li>
-     *   <li>Starts with {@code #} → evaluated as a Gleam expression with all
-     *       parameters bound as variables ({@code #paramName}) and the target
-     *       bean as the root object. Supports chains: {@code #product.id}.</li>
-     *   <li>Anything else → used as a literal string key.</li>
-     * </ul>
-     */
-    public Object resolveKey(String expression, Method method, Object target, Object[] args) {
-        if (expression == null || expression.isBlank()) {
-            return generate(target, method, args);
+        if (params.length == 0) {
+            return SimpleKey.EMPTY;
         }
-        if (expression.startsWith("#")) {
-            StandardEvaluationContext ctx = new StandardEvaluationContext(target);
-            Parameter[] params = method.getParameters();
-            for (int i = 0; i < params.length && i < args.length; i++) {
-                ctx.setVariable(params[i].getName(), args[i]);
-            }
-            return Gleam.evaluate(expression, ctx);
+        if (params.length == 1 && params[0] != null && !params[0].getClass().isArray()) {
+            return params[0];
         }
-        return expression;
+        return new SimpleKey(params);
     }
 }

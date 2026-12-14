@@ -4,7 +4,6 @@ import io.lumen.cache.annotation.CacheEvict;
 import io.lumen.cache.annotation.CachePut;
 import io.lumen.cache.annotation.Cacheable;
 import io.lumen.cache.annotation.Caching;
-import io.lumen.core.proxy.ProxyFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,10 +21,7 @@ class CacheInterceptorTest {
     void setUp() {
         cacheManager = new SimpleCacheManager();
         delegate = new CountingService();
-        proxy = ProxyFactory.createDelegatingProxy(
-                CountingService.class, delegate,
-                List.of(new CacheInterceptor(cacheManager))
-        );
+        proxy = cached(delegate, cacheManager);
     }
 
     // --- @Cacheable ---
@@ -102,8 +98,7 @@ class CacheInterceptorTest {
     @Test
     void caching_evictMultipleCaches_allEntriesTrue() {
         var svc = new CachingService();
-        var proxy = ProxyFactory.createDelegatingProxy(CachingService.class, svc,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var proxy = cached(svc, new SimpleCacheManager());
 
         proxy.findTask(1L);    // warms "tasks"
         proxy.findProject(1L); // warms "projects"
@@ -118,8 +113,7 @@ class CacheInterceptorTest {
     @Test
     void caching_evictMultipleNamesInOneAnnotation() {
         var svc = new CachingService();
-        var proxy = ProxyFactory.createDelegatingProxy(CachingService.class, svc,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var proxy = cached(svc, new SimpleCacheManager());
 
         proxy.findTask(1L);
         proxy.findProject(1L);
@@ -134,8 +128,7 @@ class CacheInterceptorTest {
     @Test
     void caching_cacheableHitSkipsInvocation() {
         var svc = new CachingService();
-        var proxy = ProxyFactory.createDelegatingProxy(CachingService.class, svc,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var proxy = cached(svc, new SimpleCacheManager());
 
         proxy.findTaskCacheable(1L); // miss — invoked, stored
         proxy.findTaskCacheable(1L); // hit — not invoked
@@ -146,8 +139,7 @@ class CacheInterceptorTest {
     @Test
     void caching_mixedEvictAndCacheable() {
         var svc = new CachingService();
-        var proxy = ProxyFactory.createDelegatingProxy(CachingService.class, svc,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var proxy = cached(svc, new SimpleCacheManager());
 
         // Prime the cacheable cache
         proxy.findTaskCacheable(5L);
@@ -210,9 +202,7 @@ class CacheInterceptorTest {
         // which resolve to the same Long value. The second call must not throw
         // ClassCastException — it must detect the type mismatch, evict, and re-invoke.
         var collisionDelegate = new CollisionService();
-        var collisionProxy = ProxyFactory.createDelegatingProxy(
-                CollisionService.class, collisionDelegate,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var collisionProxy = cached(collisionDelegate, new SimpleCacheManager());
 
         // Warm cache: stores String under key Long(1)
         String str = collisionProxy.findById(1L);
@@ -228,9 +218,7 @@ class CacheInterceptorTest {
     @Test
     void explicitKeyCollision_reverseOrder_typeMismatch_evictsAndReInvokes() {
         var collisionDelegate = new CollisionService();
-        var collisionProxy = ProxyFactory.createDelegatingProxy(
-                CollisionService.class, collisionDelegate,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var collisionProxy = cached(collisionDelegate, new SimpleCacheManager());
 
         // Warm cache: stores List under key Long(1)
         collisionProxy.findByProject(1L);
@@ -247,9 +235,7 @@ class CacheInterceptorTest {
         // Before fix: isCompatibleReturnType(long.class, "entity-1") returned true,
         // causing ClassCastException at the call site when the JVM tried to unbox a String to long.
         var delegate = new PrimitiveCollisionService();
-        var proxy = ProxyFactory.createDelegatingProxy(
-                PrimitiveCollisionService.class, delegate,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var proxy = cached(delegate, new SimpleCacheManager());
 
         proxy.findString(1L);             // stores "entity-1" under key Long(1)
         long result = proxy.findLong(1L); // same cache + key, long return — must evict & re-invoke
@@ -258,21 +244,151 @@ class CacheInterceptorTest {
     }
 
     @Test
-    void defaultKey_differentMethods_neverCollide() {
-        // When no explicit key is set, the default key includes ClassName#methodName,
-        // so two no-arg methods on the same cache cannot collide.
+    void defaultKey_isTheArgumentsOnly_soMethodsSharingACacheShareAnEntry() {
+        // Spring semantics: the method is not part of the default key. Two no-arg methods on
+        // one cache address the same entry; separate caches or explicit keys keep them apart.
         var noKeyDelegate = new NoExplicitKeyService();
-        var noKeyProxy = ProxyFactory.createDelegatingProxy(
-                NoExplicitKeyService.class, noKeyDelegate,
-                List.of(new CacheInterceptor(new SimpleCacheManager())));
+        var noKeyProxy = cached(noKeyDelegate, new SimpleCacheManager());
 
-        noKeyProxy.getConfig();
-        noKeyProxy.getSettings();
-        noKeyProxy.getConfig();  // hit
-        noKeyProxy.getSettings(); // hit
+        assertEquals("cfg", noKeyProxy.getConfig());
+        assertEquals("cfg", noKeyProxy.getSettings()); // same cache, same (empty) key
 
         assertEquals(1, noKeyDelegate.getConfigCount);
-        assertEquals(1, noKeyDelegate.getSettingsCount);
+        assertEquals(0, noKeyDelegate.getSettingsCount);
+    }
+
+    // --- default key: evict/put reach the entry @Cacheable stored ---
+
+    @Test
+    void defaultKeyEvict_removesEntryCachedByAnotherMethod() {
+        var svc = new DefaultKeyService();
+        var p = cached(svc, new SimpleCacheManager());
+
+        p.get(1L);
+        p.get(2L);
+        p.delete(1L);   // @CacheEvict("items"), no key
+        p.get(1L);      // evicted → re-invoked
+        p.get(2L);      // untouched → hit
+
+        assertEquals(3, svc.getCount);
+    }
+
+    @Test
+    void defaultKeyPut_updatesEntryCachedByAnotherMethod() {
+        var svc = new DefaultKeyService();
+        var p = cached(svc, new SimpleCacheManager());
+
+        p.get(1L);
+        p.refresh(1L);  // @CachePut("items"), no key → stores "fresh-1" under key 1L
+
+        assertEquals("fresh-1", p.get(1L));
+        assertEquals(1, svc.getCount);
+    }
+
+    @Test
+    void defaultKey_equalArgumentsHit_byEqualsNotToString() {
+        var svc = new DefaultKeyService();
+        var p = cached(svc, new SimpleCacheManager());
+
+        p.find(new Criteria("a"), 1);
+        p.find(new Criteria("a"), 1);   // equal, distinct instances → hit
+        p.find(new Criteria("a"), 2);   // different second argument → miss
+
+        assertEquals(2, svc.findCount);
+    }
+
+    // --- several annotations on one method ---
+
+    @Test
+    void cacheableAndCacheEvictOnOneMethod_bothApply() {
+        var svc = new CombinedService();
+        var p = cached(svc, new SimpleCacheManager());
+
+        p.other(1L);
+        p.loadAndResetOther(1L); // @Cacheable("main") + @CacheEvict(value = "other", allEntries = true)
+        p.other(1L);             // "other" was cleared → re-invoked
+
+        assertEquals(2, svc.otherCount);
+    }
+
+    @Test
+    void afterInvocationEvict_runsOnCacheHitToo() {
+        var svc = new CombinedService();
+        var p = cached(svc, new SimpleCacheManager());
+
+        p.loadAndResetOther(1L); // miss: invoked, stored in "main"
+        p.other(1L);             // warms "other"
+        p.loadAndResetOther(1L); // hit on "main": not invoked, but "other" is still cleared
+        p.other(1L);
+
+        assertEquals(1, svc.loadCount);
+        assertEquals(2, svc.otherCount);
+    }
+
+    @Test
+    void cacheableWithSeveralCacheNames_storesInEachAndHitsFromAny() {
+        var cm = new SimpleCacheManager();
+        var svc = new CombinedService();
+        var p = cached(svc, cm);
+
+        p.inBoth(7L);
+        assertNotNull(cm.getCache("a").get(7L));
+        assertNotNull(cm.getCache("b").get(7L));
+
+        cm.getCache("a").clear();
+        p.inBoth(7L);           // still a hit from "b"
+        assertEquals(1, svc.bothCount);
+    }
+
+    @Test
+    void cacheableHitWithCachePut_stillInvokesAndPuts() {
+        var cm = new SimpleCacheManager();
+        var svc = new CombinedService();
+        var p = cached(svc, cm);
+
+        p.loadAndMirror(1L);    // miss
+        p.loadAndMirror(1L);    // hit on "main", but @CachePut("mirror") forces the call
+
+        assertEquals(2, svc.mirrorCount);
+        assertEquals("mirror-2", cm.getCache("mirror").get(1L).get());
+    }
+
+    // --- CacheKeyGenerator SPI ---
+
+    @Test
+    void customKeyGenerator_isUsedForBlankKeys_andReceivesTheRealTarget() {
+        var cm = new SimpleCacheManager();
+        var svc = new DefaultKeyService();
+        List<Object> targets = new java.util.ArrayList<>();
+        CacheKeyGenerator generator = (target, method, params) -> {
+            targets.add(target);
+            return method.getName() + "/" + params[0];
+        };
+        DefaultKeyService p = cached(svc, cm, generator);
+
+        p.get(3L);
+
+        assertNotNull(cm.getCache("items").get("get/3"));
+        assertSame(svc, targets.getFirst());
+    }
+
+    @Test
+    void explicitKey_winsOverKeyGenerator() {
+        var cm = new SimpleCacheManager();
+        CacheKeyGenerator failing = (t, m, p) -> fail("generator must not be used for an explicit key");
+        CountingService p = cached(new CountingService(), cm, failing);
+
+        p.findById(5L); // key = "#id"
+
+        assertNotNull(cm.getCache("items").get(5L));
+    }
+
+    // --- resolution at proxy creation ---
+
+    @Test
+    void malformedKeyExpression_failsAtProxyCreation_namingTheMethod() {
+        var ex = assertThrows(IllegalStateException.class, () -> cached(new BrokenKeyService(), new SimpleCacheManager()));
+        assertTrue(ex.getMessage().contains("BrokenKeyService.find()"), ex.getMessage());
     }
 
     // --- @CachePut ---
@@ -337,6 +453,90 @@ class CacheInterceptorTest {
             getSettingsCount++;
             return "settings";
         }
+    }
+
+    record Criteria(String name) {
+        @Override
+        public String toString() {
+            return "criteria"; // equal toString for every instance: the key must not rely on it
+        }
+    }
+
+    static class DefaultKeyService {
+        int getCount = 0;
+        int findCount = 0;
+
+        @Cacheable("items")
+        public String get(Long id) {
+            getCount++;
+            return "item-" + id;
+        }
+
+        @CacheEvict("items")
+        public void delete(Long id) {}
+
+        @CachePut("items")
+        public String refresh(Long id) {
+            return "fresh-" + id;
+        }
+
+        @Cacheable("search")
+        public String find(Criteria criteria, int page) {
+            findCount++;
+            return criteria.name() + page;
+        }
+    }
+
+    static class CombinedService {
+        int loadCount = 0;
+        int otherCount = 0;
+        int bothCount = 0;
+        int mirrorCount = 0;
+
+        @Cacheable("other")
+        public String other(Long id) {
+            otherCount++;
+            return "other-" + id;
+        }
+
+        @Cacheable("main")
+        @CacheEvict(value = "other", allEntries = true)
+        public String loadAndResetOther(Long id) {
+            loadCount++;
+            return "main-" + id;
+        }
+
+        @Cacheable({"a", "b"})
+        public String inBoth(Long id) {
+            bothCount++;
+            return "both-" + id;
+        }
+
+        @Cacheable("main")
+        @CachePut("mirror")
+        public String loadAndMirror(Long id) {
+            mirrorCount++;
+            return "mirror-" + mirrorCount;
+        }
+    }
+
+    static class BrokenKeyService {
+        @Cacheable(value = "x", key = "#(")
+        public String find() {
+            return "x";
+        }
+    }
+
+    // --- helpers ---
+
+    /** Proxies {@code instance} through the real {@link CacheProcessor}, as the module does. */
+    static <T> T cached(T instance, CacheManager cacheManager) {
+        return cached(instance, cacheManager, new SimpleKeyGenerator());
+    }
+
+    @SuppressWarnings("unchecked")
+    static <T> T cached(T instance, CacheManager cacheManager, CacheKeyGenerator keyGenerator) {
+        return (T) new CacheProcessor(cacheManager, keyGenerator).afterInstantiation(null, instance);
     }
 
     // --- service under test ---

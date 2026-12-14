@@ -1,6 +1,7 @@
 package io.lumen.it;
 
 import io.lumen.cache.CacheProcessor;
+import io.lumen.cache.SimpleKeyGenerator;
 import io.lumen.cache.SimpleCacheManager;
 import io.lumen.cache.annotation.Cacheable;
 import io.lumen.security.annotation.PreAuthorize;
@@ -58,7 +59,7 @@ class CacheSecurityProxyOrderTest {
         // Apply processors in the correct order: cache first (inner), security second (outer).
         // This mirrors DefaultLightCreator with lumen.cache.proxy-order=-1 and
         // lumen.security.method.proxy-order=0.
-        CacheProcessor cacheProcessor = new CacheProcessor(cacheManager);
+        CacheProcessor cacheProcessor = new CacheProcessor(cacheManager, new SimpleKeyGenerator());
         MethodSecurityProcessor securityProcessor = new MethodSecurityProcessor();
 
         Object afterCache    = cacheProcessor.afterInstantiation(null, delegate);
@@ -141,7 +142,7 @@ class CacheSecurityProxyOrderTest {
         // This is why lumen.cache.proxy-order must be lower than
         // lumen.security.method.proxy-order when both annotations coexist on a method.
         MethodSecurityProcessor securityProcessor = new MethodSecurityProcessor();
-        CacheProcessor cacheProcessor = new CacheProcessor(new SimpleCacheManager());
+        CacheProcessor cacheProcessor = new CacheProcessor(new SimpleCacheManager(), new SimpleKeyGenerator());
         TaskServiceImpl localDelegate = new TaskServiceImpl();
 
         Object afterSecurity = securityProcessor.afterInstantiation(null, localDelegate);
